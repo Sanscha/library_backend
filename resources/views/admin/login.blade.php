@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sign In | SeatSync</title>
+    <title>Sign In | EZPoint</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -155,8 +155,8 @@
 
     <div class="login-card">
         <div class="brand-header">
-            <div class="brand-badge">S</div>
-            <h1>SeatSync Admin</h1>
+            <div class="brand-badge">E</div>
+            <h1>EZPoint Admin</h1>
             <p>Staff &amp; Administrator Portal</p>
         </div>
 

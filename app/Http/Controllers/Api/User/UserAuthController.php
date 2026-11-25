@@ -83,7 +83,7 @@ class UserAuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Email verified successfully! Welcome to SeatSync.',
+            'message' => 'Email verified successfully! Welcome to EZPoint.',
             'user' => $user,
             'token' => $token,
         ], 200);

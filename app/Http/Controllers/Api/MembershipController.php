@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Services\CashfreeService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -71,7 +72,7 @@ class MembershipController extends Controller
             'library_id' => 'nullable|exists:libraries,id',
             'seat_id' => 'nullable|exists:seats,id',
             'start_date' => 'nullable|date_format:Y-m-d',
-            'payment_method' => 'nullable|in:upi,qr,online_razorpay,cash,card',
+            'payment_method' => 'nullable|in:upi,qr,online_cashfree,online_razorpay,cash,card',
             'auto_renew' => 'nullable|boolean',
         ]);
 
@@ -115,11 +116,15 @@ class MembershipController extends Controller
             'notes' => "Subscribed to {$plan->name} ({$plan->duration_days} days)",
         ]);
 
+        // Automatically transfer pass payment to the respective library owner based on UPI / Bank details
+        $payout = app(CashfreeService::class)->transferPassPaymentToLibrary($payment);
+
         return response()->json([
             'success' => true,
             'message' => "Successfully subscribed to {$plan->name}! Valid until {$endDate->toDateString()}.",
             'subscription' => $subscription->load(['plan', 'library', 'seat']),
             'payment' => $payment,
+            'payout' => $payout,
             'days_remaining' => $subscription->daysRemaining(),
         ], 201);
     }

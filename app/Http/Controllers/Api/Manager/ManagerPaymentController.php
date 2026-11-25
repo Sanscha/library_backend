@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Manager;
 
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
+use App\Services\CashfreeService;
 use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,8 +13,11 @@ use Illuminate\Support\Str;
 class ManagerPaymentController extends Controller
 {
     public function __construct(
-        protected PaymentService $paymentService
-    ) {}
+        protected PaymentService $paymentService,
+        protected ?CashfreeService $cashfreeService = null
+    ) {
+        $this->cashfreeService = $cashfreeService ?? app(CashfreeService::class);
+    }
 
     /**
      * Get library registration fee status & live QR/Razorpay checkout details.
@@ -36,6 +40,12 @@ class ManagerPaymentController extends Controller
             $paymentRef,
             "Reg fee for {$library->name}"
         );
+        $cashfreeOrder = $this->cashfreeService->createOrder(
+            (float) $library->registration_fee,
+            $paymentRef,
+            $user,
+            "Registration fee for {$library->name}"
+        );
         $razorpayOrder = $this->paymentService->createRazorpayOrder(
             (float) $library->registration_fee,
             $paymentRef
@@ -55,6 +65,7 @@ class ManagerPaymentController extends Controller
                 'currency' => 'INR',
                 'ref_id' => $paymentRef,
                 'upi' => $upiDetails,
+                'cashfree' => $cashfreeOrder,
                 'razorpay' => $razorpayOrder,
             ],
         ], 200);
@@ -66,8 +77,10 @@ class ManagerPaymentController extends Controller
     public function verifyPayment(Request $request): JsonResponse
     {
         $fields = $request->validate([
-            'payment_method' => 'required|in:upi,online_razorpay,cash',
+            'payment_method' => 'required|in:upi,online_cashfree,online_razorpay,cash',
             'transaction_id' => 'nullable|string',
+            'cashfree_order_id' => 'nullable|string',
+            'cashfree_payment_id' => 'nullable|string',
             'razorpay_payment_id' => 'nullable|string',
             'razorpay_order_id' => 'nullable|string',
             'razorpay_signature' => 'nullable|string',
@@ -94,7 +107,25 @@ class ManagerPaymentController extends Controller
 
         $txnId = null;
 
-        if ($fields['payment_method'] === 'online_razorpay') {
+        if ($fields['payment_method'] === 'online_cashfree') {
+            $orderId = $fields['cashfree_order_id'] ?? $fields['transaction_id'] ?? null;
+            if (! $orderId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'cashfree_order_id is required for online Cashfree verification.',
+                ], 422);
+            }
+
+            $isPaid = $this->cashfreeService->isOrderPaid($orderId);
+            if (! $isPaid && ! config('app.debug')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cashfree order is not marked as paid.',
+                ], 422);
+            }
+
+            $txnId = $fields['cashfree_payment_id'] ?? $orderId;
+        } elseif ($fields['payment_method'] === 'online_razorpay') {
             $paymentId = $fields['razorpay_payment_id'] ?? null;
             $orderId = $fields['razorpay_order_id'] ?? null;
             $sig = $fields['razorpay_signature'] ?? null;
@@ -134,6 +165,8 @@ class ManagerPaymentController extends Controller
             'currency' => 'INR',
             'payment_method' => $fields['payment_method'],
             'transaction_id' => $txnId,
+            'cashfree_order_id' => $fields['cashfree_order_id'] ?? null,
+            'cashfree_payment_id' => $fields['cashfree_payment_id'] ?? null,
             'status' => 'completed',
             'notes' => $fields['notes'] ?? "Registration and onboarding fee paid for {$library->name}",
         ]);
@@ -145,7 +178,7 @@ class ManagerPaymentController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Payment verified successfully! Your library is now active on SeatSync.',
+            'message' => 'Payment verified successfully! Your library is now active on EZPoint.',
             'library' => $library,
             'payment' => $payment,
         ], 200);
@@ -208,6 +241,135 @@ class ManagerPaymentController extends Controller
                 'current_page' => $payments->currentPage(),
                 'last_page' => $payments->lastPage(),
                 'total' => $payments->total(),
+            ],
+        ], 200);
+    }
+
+    /**
+     * Get library owner's payout settings (UPI and Bank details).
+     */
+    public function getPayoutSettings(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $library = $user->library;
+
+        if (! $library) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No library linked to this manager account.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Payout settings retrieved successfully.',
+            'payout_settings' => [
+                'payout_method' => $library->payout_method ?? 'upi',
+                'payout_upi_id' => $library->payout_upi_id,
+                'bank_account_number' => $library->bank_account_number,
+                'bank_ifsc' => $library->bank_ifsc,
+                'bank_account_holder_name' => $library->bank_account_holder_name,
+                'bank_name' => $library->bank_name,
+                'platform_commission_percent' => (float) ($library->platform_commission_percent ?? 0.00),
+                'is_configured' => $library->hasPayoutDetailsConfigured(),
+            ],
+        ], 200);
+    }
+
+    /**
+     * Update library owner's payout settings (UPI and Bank details).
+     */
+    public function updatePayoutSettings(Request $request): JsonResponse
+    {
+        $fields = $request->validate([
+            'payout_method' => 'required|in:upi,bank_transfer',
+            'payout_upi_id' => 'nullable|string|max:100',
+            'bank_account_number' => 'nullable|string|max:50',
+            'bank_ifsc' => 'nullable|string|max:20',
+            'bank_account_holder_name' => 'nullable|string|max:150',
+            'bank_name' => 'nullable|string|max:150',
+        ]);
+
+        $user = $request->user();
+        $library = $user->library;
+
+        if (! $library) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No library linked to this manager account.',
+            ], 404);
+        }
+
+        if ($fields['payout_method'] === 'upi' && empty($fields['payout_upi_id'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'UPI ID is required when selecting UPI as the payout method.',
+            ], 422);
+        }
+
+        if ($fields['payout_method'] === 'bank_transfer') {
+            if (empty($fields['bank_account_number']) || empty($fields['bank_ifsc'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Bank Account Number and IFSC Code are required for Bank Transfer.',
+                ], 422);
+            }
+        }
+
+        $library->update([
+            'payout_method' => $fields['payout_method'],
+            'payout_upi_id' => $fields['payout_upi_id'] ?? $library->payout_upi_id,
+            'bank_account_number' => $fields['bank_account_number'] ?? $library->bank_account_number,
+            'bank_ifsc' => ! empty($fields['bank_ifsc']) ? strtoupper($fields['bank_ifsc']) : $library->bank_ifsc,
+            'bank_account_holder_name' => $fields['bank_account_holder_name'] ?? $library->bank_account_holder_name,
+            'bank_name' => $fields['bank_name'] ?? $library->bank_name,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Payout details updated successfully. Pass earnings will be transferred to this account.',
+            'library' => $library,
+            'is_configured' => $library->hasPayoutDetailsConfigured(),
+        ], 200);
+    }
+
+    /**
+     * Get automated payout transfer history for this library.
+     */
+    public function getPayoutHistory(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $library = $user->library;
+
+        if (! $library) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No library linked to this manager account.',
+            ], 404);
+        }
+
+        $payouts = $library->payouts()
+            ->with(['payment.user:id,name,email,phone', 'payment.plan:id,name,duration_days'])
+            ->latest()
+            ->paginate(15);
+
+        $totalTransferred = (float) $library->payouts()->where('status', 'transferred')->sum('amount');
+        $pendingTransfers = (float) $library->payouts()->where('status', 'pending')->sum('amount');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Payout history retrieved successfully.',
+            'summary' => [
+                'total_transferred' => $totalTransferred,
+                'pending_transfers' => $pendingTransfers,
+                'count' => $payouts->total(),
+            ],
+            'data' => $payouts->items(),
+            'pagination' => [
+                'current_page' => $payouts->currentPage(),
+                'last_page' => $payouts->lastPage(),
+                'per_page' => $payouts->perPage(),
+                'total' => $payouts->total(),
             ],
         ], 200);
     }

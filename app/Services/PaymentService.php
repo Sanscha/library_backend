@@ -2,10 +2,27 @@
 
 namespace App\Services;
 
+use App\Models\User;
 use Illuminate\Support\Str;
 
 class PaymentService
 {
+    public function __construct(
+        protected ?CashfreeService $cashfreeService = null
+    ) {
+        $this->cashfreeService = $cashfreeService ?? app(CashfreeService::class);
+    }
+
+    /**
+     * Create Cashfree PG Order for online payment.
+     *
+     * @return array{order_id: string, payment_session_id: string, order_status: string, cf_order_id?: string}
+     */
+    public function createCashfreeOrder(float $amount, string $orderId, User $customer, string $purpose, ?string $returnUrl = null): array
+    {
+        return $this->cashfreeService->createOrder($amount, $orderId, $customer, $purpose, $returnUrl);
+    }
+
     /**
      * Generate standard UPI payment URI and live QR Code URL.
      *
@@ -13,8 +30,8 @@ class PaymentService
      */
     public function generateUpiQr(float $amount, string $refId, string $note = 'Library Registration Fee'): array
     {
-        $payeeUpi = config('services.upi.id', 'seatsync.admin@okaxis');
-        $payeeName = config('services.upi.name', 'Library SeatSync Pro');
+        $payeeUpi = config('services.upi.id', 'ezpoint.admin@okaxis');
+        $payeeName = config('services.upi.name', 'EZPoint Library');
 
         $encodedPayee = urlencode($payeeName);
         $encodedNote = urlencode($note);
@@ -40,7 +57,7 @@ class PaymentService
      */
     public function createRazorpayOrder(float $amount, string $receipt): array
     {
-        $keyId = config('services.razorpay.key', 'rzp_test_seatsync');
+        $keyId = config('services.razorpay.key', 'rzp_test_ezpoint');
         $keySecret = config('services.razorpay.secret', 'mock_secret_key');
         $amountPaise = (int) round($amount * 100);
 

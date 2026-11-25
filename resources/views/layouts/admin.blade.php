@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>@yield('title', 'Admin Dashboard') | SeatSync</title>
+    <title>@yield('title', 'Admin Dashboard') | EZPoint</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -587,9 +587,9 @@
     <!-- Clean Sidebar -->
     <aside class="sidebar">
         <div class="sidebar-brand">
-            <div class="brand-icon">S</div>
+            <div class="brand-icon">E</div>
             <div class="brand-text">
-                <h1>SeatSync</h1>
+                <h1>EZPoint</h1>
                 <span>Library Management</span>
             </div>
         </div>

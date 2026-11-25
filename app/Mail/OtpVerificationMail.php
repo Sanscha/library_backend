@@ -31,11 +31,11 @@ class OtpVerificationMail extends Mailable
         if ((! $fromAddress || $fromAddress === 'hello@example.com') && config('mail.mailers.smtp.username')) {
             $fromAddress = config('mail.mailers.smtp.username');
         }
-        $fromName = config('mail.from.name') ?: 'SeatSync Library';
+        $fromName = config('mail.from.name') ?: 'EZPoint Library';
 
         return new Envelope(
             from: new Address($fromAddress, $fromName),
-            subject: "Your SeatSync Verification Code: {$this->otp}",
+            subject: "Your EZPoint Verification Code: {$this->otp}",
         );
     }
 

@@ -68,7 +68,7 @@
                             Platform Brand Name
                         </label>
                         <input type="text" name="platform_name" 
-                            value="{{ old('platform_name', $settings['platform_name'] ?? 'SeatSync') }}" 
+                            value="{{ old('platform_name', $settings['platform_name'] ?? 'EZPoint') }}" 
                             class="form-control" style="max-width: 400px;">
                     </div>
 
@@ -78,7 +78,7 @@
                                 Support Email
                             </label>
                             <input type="email" name="support_email" 
-                                value="{{ old('support_email', $settings['support_email'] ?? 'support@seatsync.com') }}" 
+                                value="{{ old('support_email', $settings['support_email'] ?? 'support@ezpoint.in') }}" 
                                 class="form-control">
                         </div>
 

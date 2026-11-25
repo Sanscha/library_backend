@@ -38,6 +38,9 @@ Route::get('/seats/smart-grid', [SeatController::class, 'getSmartGrid']);
 Route::get('/plans', [MembershipController::class, 'index']);
 Route::get('/libraries/{id}/plans', [MembershipController::class, 'index']);
 
+// Cashfree Webhook callback (public)
+Route::post('/payments/cashfree/webhook', [PaymentApiController::class, 'cashfreeWebhook']);
+
 // Study Room Rules & Notices
 Route::get('/rules', [NoticeController::class, 'rules']);
 Route::get('/notices', [NoticeController::class, 'notices']);
@@ -123,6 +126,12 @@ Route::prefix('manager')->group(function () {
         Route::get('/payment/details', [ManagerPaymentController::class, 'getPaymentDetails']);
         Route::post('/payment/verify', [ManagerPaymentController::class, 'verifyPayment']);
         Route::get('/payments', [ManagerPaymentController::class, 'getLibraryPayments']);
+
+        // Payout Settings (UPI & Bank details) & Automated Pass Transfer History
+        Route::get('/payout-settings', [ManagerPaymentController::class, 'getPayoutSettings']);
+        Route::post('/payout-settings', [ManagerPaymentController::class, 'updatePayoutSettings']);
+        Route::put('/payout-settings', [ManagerPaymentController::class, 'updatePayoutSettings']);
+        Route::get('/payouts', [ManagerPaymentController::class, 'getPayoutHistory']);
     });
 });
 
@@ -187,9 +196,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/plans/subscribe', [MembershipController::class, 'subscribe']);
     Route::get('/my-subscription', [MembershipController::class, 'mySubscription']);
 
-    // Online Payments (UPI / QR Code & Payment History)
+    // Online Payments (Cashfree / UPI / QR Code & Payment History)
     Route::post('/payments/intent', [PaymentApiController::class, 'createPaymentIntent']);
     Route::post('/payments/verify', [PaymentApiController::class, 'verifyPayment']);
+    Route::post('/payments/cashfree/verify', [PaymentApiController::class, 'verifyCashfree']);
     Route::get('/my-payments', [PaymentApiController::class, 'myPayments']);
 
     // QR Entry / Exit Scan & Study Hours Tracking

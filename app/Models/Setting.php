@@ -59,8 +59,8 @@ class Setting extends Model
     {
         $defaults = [
             'library_registration_fee' => '999.00',
-            'platform_name' => 'SeatSync',
-            'support_email' => 'support@seatsync.com',
+            'platform_name' => 'EZPoint',
+            'support_email' => 'support@ezpoint.in',
             'support_phone' => '+91 9876543210',
             'currency' => 'INR',
         ];

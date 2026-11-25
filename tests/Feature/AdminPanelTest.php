@@ -245,7 +245,7 @@ class AdminPanelTest extends TestCase
 
         $response = $this->actingAs($staff)->post('/admin/settings', [
             'library_registration_fee' => 1499.00,
-            'platform_name' => 'SeatSync Pro',
+            'platform_name' => 'EZPoint Pro',
         ]);
 
         $response->assertSessionHas('success');

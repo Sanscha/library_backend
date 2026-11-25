@@ -35,4 +35,16 @@ return [
         ],
     ],
 
+    'cashfree' => [
+        'app_id' => env('CASHFREE_APP_ID'),
+        'secret_key' => env('CASHFREE_SECRET_KEY'),
+        'env' => env('CASHFREE_ENV', 'TEST'), // TEST or PROD
+        'api_version' => env('CASHFREE_API_VERSION', '2023-08-01'),
+        'payout' => [
+            'client_id' => env('CASHFREE_PAYOUT_CLIENT_ID'),
+            'client_secret' => env('CASHFREE_PAYOUT_CLIENT_SECRET'),
+            'env' => env('CASHFREE_PAYOUT_ENV', 'TEST'),
+        ],
+    ],
+
 ];

@@ -37,6 +37,13 @@ class Library extends Model
         'operating_hours',
         'total_seats',
         'registration_fee',
+        'payout_method',
+        'payout_upi_id',
+        'bank_account_number',
+        'bank_ifsc',
+        'bank_account_holder_name',
+        'bank_name',
+        'platform_commission_percent',
         'payment_status',
         'status',
     ];
@@ -97,6 +104,26 @@ class Library extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * Get all payouts transferred to this library owner.
+     */
+    public function payouts(): HasMany
+    {
+        return $this->hasMany(Payout::class);
+    }
+
+    /**
+     * Check if this library has valid payout credentials configured.
+     */
+    public function hasPayoutDetailsConfigured(): bool
+    {
+        if ($this->payout_method === 'bank_transfer') {
+            return ! empty($this->bank_account_number) && ! empty($this->bank_ifsc);
+        }
+
+        return ! empty($this->payout_upi_id);
     }
 
     /**

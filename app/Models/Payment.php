@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class Payment extends Model
@@ -28,6 +29,8 @@ class Payment extends Model
         'currency',
         'payment_method',
         'transaction_id',
+        'cashfree_order_id',
+        'cashfree_payment_id',
         'status',
         'notes',
     ];
@@ -82,6 +85,14 @@ class Payment extends Model
     public function collector(): BelongsTo
     {
         return $this->belongsTo(User::class, 'collected_by');
+    }
+
+    /**
+     * Get the payout record associated with this payment (if transferred to library owner).
+     */
+    public function payout(): HasOne
+    {
+        return $this->hasOne(Payout::class);
     }
 
     /**

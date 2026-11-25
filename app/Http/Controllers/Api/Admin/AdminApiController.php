@@ -364,7 +364,7 @@ class AdminApiController extends Controller
         Setting::set('library_registration_fee', (string) $fields['library_registration_fee'], 'pricing', 'One-time onboarding fee for library owners');
 
         if (array_key_exists('platform_name', $fields)) {
-            Setting::set('platform_name', $fields['platform_name'] ?? 'SeatSync', 'general', 'Platform Name');
+            Setting::set('platform_name', $fields['platform_name'] ?? 'EZPoint', 'general', 'Platform Name');
         }
         if (array_key_exists('support_email', $fields)) {
             Setting::set('support_email', $fields['support_email'] ?? '', 'general', 'Support Email');
