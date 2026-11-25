@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Library;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\CashfreeService;
 use App\Services\OtpService;
 use App\Services\PaymentService;
 use Carbon\Carbon;
@@ -18,8 +19,11 @@ class ManagerAuthController extends Controller
 {
     public function __construct(
         protected OtpService $otpService,
-        protected PaymentService $paymentService
-    ) {}
+        protected PaymentService $paymentService,
+        protected ?CashfreeService $cashfreeService = null
+    ) {
+        $this->cashfreeService = $cashfreeService ?? app(CashfreeService::class);
+    }
 
     /**
      * Register a Library Manager along with their Library details.
@@ -102,12 +106,18 @@ class ManagerAuthController extends Controller
         // 4. Send Email OTP for Manager verification
         $otpResult = $this->otpService->sendOtp($user->email, 'manager_register');
 
-        // 5. Generate Payment Details for onboarding (UPI QR & Razorpay Order)
+        // 5. Generate Payment Details for onboarding (UPI QR & Cashfree PG Order)
         $paymentRef = 'LIBREG-'.date('Ymd').'-'.strtoupper(Str::random(5));
         $upiDetails = $this->paymentService->generateUpiQr(
             $regFee,
             $paymentRef,
             "Reg fee for {$library->name}"
+        );
+        $cashfreeOrder = $this->cashfreeService->createOrder(
+            $regFee,
+            $paymentRef,
+            $user,
+            "Onboarding fee for {$library->name}"
         );
         $razorpayOrder = $this->paymentService->createRazorpayOrder(
             $regFee,
@@ -132,6 +142,7 @@ class ManagerAuthController extends Controller
                 'currency' => 'INR',
                 'ref_id' => $paymentRef,
                 'upi' => $upiDetails,
+                'cashfree' => $cashfreeOrder,
                 'razorpay' => $razorpayOrder,
             ],
         ], 201);
