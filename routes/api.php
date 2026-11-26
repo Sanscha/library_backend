@@ -48,6 +48,8 @@ Route::get('/notices', [NoticeController::class, 'notices']);
 // Facility Availability (Wi-Fi, Charging, Lockers, AC/Cooler, Water, Washrooms)
 Route::get('/facilities', [FacilityController::class, 'index']);
 Route::get('/libraries/{id}/facilities', [FacilityController::class, 'index']);
+Route::get('/libraries', [LibraryDiscoveryController::class, 'index']);
+Route::get('/libraries/{id}', [LibraryDiscoveryController::class, 'show']);
 
 // Smart Vacancy Alerts (seats with 5-minute fast-book countdown)
 Route::get('/smart-vacancy-alerts', [SeatAlertController::class, 'smartVacancyAlerts']);
