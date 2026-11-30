@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\Admin\AdminApiController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
+use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\ComplaintController;
 use App\Http\Controllers\Api\FacilityController;
 use App\Http\Controllers\Api\Manager\ManagerAuthController;
@@ -29,6 +30,10 @@ use Illuminate\Support\Facades\Route;
 */
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
+
+// Listing Categories (Library, Coaching Classes, Hostel & PG, Mess)
+Route::get('/categories', [CategoryController::class, 'index']);
+Route::get('/categories/{slug}', [CategoryController::class, 'show']);
 
 // Smart Seat Booking & Live Grids
 Route::get('/seats/live-grid', [SeatController::class, 'getSeatGrid']);
@@ -70,6 +75,10 @@ Route::prefix('user')->group(function () {
     // Library Discovery & Live Seat Availability
     Route::get('/libraries', [LibraryDiscoveryController::class, 'index']);
     Route::get('/libraries/{id}', [LibraryDiscoveryController::class, 'show']);
+
+    // Category Discovery
+    Route::get('/categories', [CategoryController::class, 'index']);
+    Route::get('/categories/{slug}', [CategoryController::class, 'show']);
 });
 
 /*
@@ -114,6 +123,24 @@ Route::prefix('manager')->group(function () {
         Route::put('/library/plans/{id}', [ManagerLibraryController::class, 'updatePlan']);
         Route::patch('/library/plans/{id}/toggle', [ManagerLibraryController::class, 'togglePlan']);
         Route::delete('/library/plans/{id}', [ManagerLibraryController::class, 'destroyPlan']);
+
+        // Coaching Classes - Courses Management
+        Route::get('/library/courses', [ManagerLibraryController::class, 'getCourses']);
+        Route::post('/library/courses', [ManagerLibraryController::class, 'storeCourse']);
+        Route::put('/library/courses/{id}', [ManagerLibraryController::class, 'updateCourse']);
+        Route::delete('/library/courses/{id}', [ManagerLibraryController::class, 'destroyCourse']);
+
+        // Hostel & PG - Rooms & Beds Management
+        Route::get('/library/hostel-rooms', [ManagerLibraryController::class, 'getHostelRooms']);
+        Route::post('/library/hostel-rooms', [ManagerLibraryController::class, 'storeHostelRoom']);
+        Route::put('/library/hostel-rooms/{id}', [ManagerLibraryController::class, 'updateHostelRoom']);
+        Route::delete('/library/hostel-rooms/{id}', [ManagerLibraryController::class, 'destroyHostelRoom']);
+
+        // Student Mess & Dining - Meal Menus Management
+        Route::get('/library/mess-menus', [ManagerLibraryController::class, 'getMessMenus']);
+        Route::post('/library/mess-menus', [ManagerLibraryController::class, 'storeMessMenu']);
+        Route::put('/library/mess-menus/{id}', [ManagerLibraryController::class, 'updateMessMenu']);
+        Route::delete('/library/mess-menus/{id}', [ManagerLibraryController::class, 'destroyMessMenu']);
 
         // Seat Management & Live Availability
         Route::get('/dashboard', [ManagerSeatController::class, 'dashboard']);

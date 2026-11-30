@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\Manager;
 
 use App\Http\Controllers\Controller;
+use App\Models\Category;
+use App\Models\Course;
 use App\Models\Facility;
 use App\Models\Library;
 use App\Models\Plan;
@@ -90,6 +92,7 @@ class ManagerLibraryController extends Controller
         }
 
         $fields = $request->validate([
+            'category' => 'nullable|string|in:library,classes,hostel,mess',
             'name' => 'sometimes|required|string|max:255',
             'address' => 'sometimes|required|string',
             'city' => 'nullable|string|max:100',
@@ -101,7 +104,36 @@ class ManagerLibraryController extends Controller
             'email' => 'nullable|email|max:150',
             'description' => 'nullable|string',
             'amenities' => 'nullable',
+            // Classes fields
+            'courses_offered' => 'nullable',
+            'batch_timings' => 'nullable',
+            'demo_class_available' => 'nullable|boolean',
+            'faculty_details' => 'nullable|string',
+            // Hostel fields
+            'hostel_type' => 'nullable|string|in:boys,girls,co_ed',
+            'room_types' => 'nullable',
+            'monthly_rent_starting' => 'nullable|numeric',
+            'security_deposit' => 'nullable|numeric',
+            'curfew_time' => 'nullable|string',
+            'food_included' => 'nullable|boolean',
+            // Mess fields
+            'mess_type' => 'nullable|string|in:pure_veg,veg_non_veg,jain',
+            'meal_offerings' => 'nullable',
+            'monthly_mess_rate' => 'nullable|numeric',
+            'daily_diet_rate' => 'nullable|numeric',
+            'delivery_available' => 'nullable|boolean',
+            // General
+            'contact_person' => 'nullable|string|max:150',
+            'website' => 'nullable|string|max:255',
         ]);
+
+        if (isset($fields['category'])) {
+            $library->category = $fields['category'];
+            $cat = Category::where('slug', $fields['category'])->first();
+            if ($cat) {
+                $library->category_id = $cat->id;
+            }
+        }
 
         if (isset($fields['name']) && $fields['name'] !== $library->name) {
             $library->name = $fields['name'];
@@ -133,6 +165,69 @@ class ManagerLibraryController extends Controller
         }
         if (array_key_exists('description', $fields)) {
             $library->description = $fields['description'];
+        }
+
+        // Classes attributes
+        if (array_key_exists('courses_offered', $fields)) {
+            $courses = $fields['courses_offered'];
+            $library->courses_offered = is_string($courses) ? (json_decode($courses, true) ?? $courses) : $courses;
+        }
+        if (array_key_exists('batch_timings', $fields)) {
+            $timings = $fields['batch_timings'];
+            $library->batch_timings = is_string($timings) ? (json_decode($timings, true) ?? $timings) : $timings;
+        }
+        if (array_key_exists('demo_class_available', $fields)) {
+            $library->demo_class_available = (bool) $fields['demo_class_available'];
+        }
+        if (array_key_exists('faculty_details', $fields)) {
+            $library->faculty_details = $fields['faculty_details'];
+        }
+
+        // Hostel attributes
+        if (array_key_exists('hostel_type', $fields)) {
+            $library->hostel_type = $fields['hostel_type'];
+        }
+        if (array_key_exists('room_types', $fields)) {
+            $rooms = $fields['room_types'];
+            $library->room_types = is_string($rooms) ? (json_decode($rooms, true) ?? $rooms) : $rooms;
+        }
+        if (array_key_exists('monthly_rent_starting', $fields)) {
+            $library->monthly_rent_starting = $fields['monthly_rent_starting'];
+        }
+        if (array_key_exists('security_deposit', $fields)) {
+            $library->security_deposit = $fields['security_deposit'];
+        }
+        if (array_key_exists('curfew_time', $fields)) {
+            $library->curfew_time = $fields['curfew_time'];
+        }
+        if (array_key_exists('food_included', $fields)) {
+            $library->food_included = (bool) $fields['food_included'];
+        }
+
+        // Mess attributes
+        if (array_key_exists('mess_type', $fields)) {
+            $library->mess_type = $fields['mess_type'];
+        }
+        if (array_key_exists('meal_offerings', $fields)) {
+            $meals = $fields['meal_offerings'];
+            $library->meal_offerings = is_string($meals) ? (json_decode($meals, true) ?? $meals) : $meals;
+        }
+        if (array_key_exists('monthly_mess_rate', $fields)) {
+            $library->monthly_mess_rate = $fields['monthly_mess_rate'];
+        }
+        if (array_key_exists('daily_diet_rate', $fields)) {
+            $library->daily_diet_rate = $fields['daily_diet_rate'];
+        }
+        if (array_key_exists('delivery_available', $fields)) {
+            $library->delivery_available = (bool) $fields['delivery_available'];
+        }
+
+        // General
+        if (array_key_exists('contact_person', $fields)) {
+            $library->contact_person = $fields['contact_person'];
+        }
+        if (array_key_exists('website', $fields)) {
+            $library->website = $fields['website'];
         }
 
         if (isset($fields['amenities'])) {
@@ -749,6 +844,323 @@ class ManagerLibraryController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Plan '{$name}' deleted successfully.",
+        ], 200);
+    }
+
+    /**
+     * Get all courses for classes/institutes.
+     */
+    public function getCourses(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'courses' => $library->courses()->latest()->get(),
+        ], 200);
+    }
+
+    /**
+     * Add a new course.
+     */
+    public function storeCourse(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'code' => 'nullable|string|max:50',
+            'description' => 'nullable|string',
+            'duration_months' => 'nullable|integer|min:1',
+            'fee' => 'required|numeric|min:0',
+            'discounted_fee' => 'nullable|numeric|min:0',
+            'batch_timing' => 'nullable|string|max:100',
+            'instructor_name' => 'nullable|string|max:150',
+            'max_students' => 'nullable|integer|min:1',
+            'status' => 'nullable|string|in:open,ongoing,closed',
+        ]);
+
+        $course = $library->courses()->create($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Course created successfully.',
+            'course' => $course,
+        ], 201);
+    }
+
+    /**
+     * Update an existing course.
+     */
+    public function updateCourse(Request $request, int|string $id): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $course = $library->courses()->findOrFail($id);
+
+        $validated = $request->validate([
+            'title' => 'sometimes|required|string|max:255',
+            'code' => 'nullable|string|max:50',
+            'description' => 'nullable|string',
+            'duration_months' => 'nullable|integer|min:1',
+            'fee' => 'sometimes|required|numeric|min:0',
+            'discounted_fee' => 'nullable|numeric|min:0',
+            'batch_timing' => 'nullable|string|max:100',
+            'instructor_name' => 'nullable|string|max:150',
+            'max_students' => 'nullable|integer|min:1',
+            'status' => 'nullable|string|in:open,ongoing,closed',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $course->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Course updated successfully.',
+            'course' => $course,
+        ], 200);
+    }
+
+    /**
+     * Delete a course.
+     */
+    public function destroyCourse(Request $request, int|string $id): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $course = $library->courses()->findOrFail($id);
+        $course->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Course deleted successfully.',
+        ], 200);
+    }
+
+    /**
+     * Get all hostel rooms.
+     */
+    public function getHostelRooms(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'rooms' => $library->hostelRooms()->get(),
+        ], 200);
+    }
+
+    /**
+     * Add a new hostel room.
+     */
+    public function storeHostelRoom(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'room_number' => 'required|string|max:50',
+            'room_type' => 'nullable|string|in:single,2_sharing,3_sharing,4_sharing',
+            'total_beds' => 'required|integer|min:1',
+            'available_beds' => 'required|integer|min:0',
+            'rent_per_bed' => 'required|numeric|min:0',
+            'deposit_amount' => 'nullable|numeric|min:0',
+            'is_ac' => 'nullable|boolean',
+            'has_attached_bathroom' => 'nullable|boolean',
+            'has_balcony' => 'nullable|boolean',
+            'amenities' => 'nullable',
+            'status' => 'nullable|string|in:available,full,maintenance',
+        ]);
+
+        if (isset($validated['amenities']) && is_string($validated['amenities'])) {
+            $validated['amenities'] = json_decode($validated['amenities'], true) ?? [];
+        }
+
+        $room = $library->hostelRooms()->create($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Hostel room added successfully.',
+            'room' => $room,
+        ], 201);
+    }
+
+    /**
+     * Update an existing hostel room.
+     */
+    public function updateHostelRoom(Request $request, int|string $id): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $room = $library->hostelRooms()->findOrFail($id);
+
+        $validated = $request->validate([
+            'room_number' => 'sometimes|required|string|max:50',
+            'room_type' => 'nullable|string|in:single,2_sharing,3_sharing,4_sharing',
+            'total_beds' => 'sometimes|required|integer|min:1',
+            'available_beds' => 'sometimes|required|integer|min:0',
+            'rent_per_bed' => 'sometimes|required|numeric|min:0',
+            'deposit_amount' => 'nullable|numeric|min:0',
+            'is_ac' => 'nullable|boolean',
+            'has_attached_bathroom' => 'nullable|boolean',
+            'has_balcony' => 'nullable|boolean',
+            'amenities' => 'nullable',
+            'status' => 'nullable|string|in:available,full,maintenance',
+        ]);
+
+        if (isset($validated['amenities']) && is_string($validated['amenities'])) {
+            $validated['amenities'] = json_decode($validated['amenities'], true) ?? [];
+        }
+
+        $room->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Hostel room updated successfully.',
+            'room' => $room,
+        ], 200);
+    }
+
+    /**
+     * Delete a hostel room.
+     */
+    public function destroyHostelRoom(Request $request, int|string $id): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $room = $library->hostelRooms()->findOrFail($id);
+        $room->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Hostel room deleted successfully.',
+        ], 200);
+    }
+
+    /**
+     * Get all mess meal plans / menus.
+     */
+    public function getMessMenus(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'menus' => $library->messMenus()->get(),
+        ], 200);
+    }
+
+    /**
+     * Add a new mess meal plan.
+     */
+    public function storeMessMenu(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'plan_name' => 'required|string|max:255',
+            'meal_type' => 'nullable|string|in:breakfast,lunch,dinner,lunch_and_dinner,all_three',
+            'diet_category' => 'nullable|string|in:pure_veg,veg_non_veg,jain',
+            'price_per_month' => 'nullable|numeric|min:0',
+            'price_per_meal' => 'nullable|numeric|min:0',
+            'menu_items' => 'nullable',
+            'delivery_available' => 'nullable|boolean',
+        ]);
+
+        if (isset($validated['menu_items']) && is_string($validated['menu_items'])) {
+            $validated['menu_items'] = json_decode($validated['menu_items'], true) ?? [];
+        }
+
+        $menu = $library->messMenus()->create($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Mess meal plan created successfully.',
+            'menu' => $menu,
+        ], 201);
+    }
+
+    /**
+     * Update an existing mess meal plan.
+     */
+    public function updateMessMenu(Request $request, int|string $id): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $menu = $library->messMenus()->findOrFail($id);
+
+        $validated = $request->validate([
+            'plan_name' => 'sometimes|required|string|max:255',
+            'meal_type' => 'nullable|string|in:breakfast,lunch,dinner,lunch_and_dinner,all_three',
+            'diet_category' => 'nullable|string|in:pure_veg,veg_non_veg,jain',
+            'price_per_month' => 'nullable|numeric|min:0',
+            'price_per_meal' => 'nullable|numeric|min:0',
+            'menu_items' => 'nullable',
+            'delivery_available' => 'nullable|boolean',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        if (isset($validated['menu_items']) && is_string($validated['menu_items'])) {
+            $validated['menu_items'] = json_decode($validated['menu_items'], true) ?? [];
+        }
+
+        $menu->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Mess meal plan updated successfully.',
+            'menu' => $menu,
+        ], 200);
+    }
+
+    /**
+     * Delete a mess meal plan.
+     */
+    public function destroyMessMenu(Request $request, int|string $id): JsonResponse
+    {
+        $library = $request->user()->library;
+        if (! $library) {
+            return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+
+        $menu = $library->messMenus()->findOrFail($id);
+        $menu->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Mess meal plan deleted successfully.',
         ], 200);
     }
 

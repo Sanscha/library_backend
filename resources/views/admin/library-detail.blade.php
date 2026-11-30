@@ -22,6 +22,23 @@
         </div>
 
         <div style="display:flex; align-items:center; gap:8px;">
+            @php
+                $catStyle = match($library->category) {
+                    'classes' => 'background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;',
+                    'hostel' => 'background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8;',
+                    'mess' => 'background:#fff7ed; color:#c2410c; border:1px solid #fed7aa;',
+                    default => 'background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0;',
+                };
+                $catEmoji = match($library->category) {
+                    'classes' => '🎓',
+                    'hostel' => '🏢',
+                    'mess' => '🍽️',
+                    default => '📚',
+                };
+            @endphp
+            <span class="badge" style="{{ $catStyle }}">
+                {{ $catEmoji }} {{ $library->categoryModel->name ?? ucfirst($library->category ?? 'Library') }}
+            </span>
             <span class="badge badge-{{ $library->status }}">
                 {{ str_replace('_', ' ', $library->status) }}
             </span>
@@ -258,6 +275,203 @@
                     </table>
                 </div>
             </div>
+
+            @if($library->category === 'classes')
+                <!-- Coaching Classes: Courses & Batches -->
+                <div class="card">
+                    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                        <div class="card-title">🎓 Courses Offered & Batch Timings ({{ $library->courses->count() }})</div>
+                        @if($library->demo_class_available)
+                            <span class="badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">Demo Classes Available</span>
+                        @endif
+                    </div>
+                    @if($library->faculty_details)
+                        <div style="padding:12px 20px; background:#f8fafc; border-bottom:1px solid var(--border-color); font-size:12.5px; color:var(--text-secondary);">
+                            <strong>Faculty / Mentors:</strong> {{ $library->faculty_details }}
+                        </div>
+                    @endif
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Course</th>
+                                    <th>Code</th>
+                                    <th>Duration</th>
+                                    <th>Fee</th>
+                                    <th>Timing</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($library->courses as $course)
+                                    <tr>
+                                        <td>
+                                            <div style="font-weight:600; color:var(--text-primary);">{{ $course->title }}</div>
+                                            @if($course->instructor_name)
+                                                <div style="font-size:11px; color:var(--text-muted);">By {{ $course->instructor_name }}</div>
+                                            @endif
+                                        </td>
+                                        <td><code style="font-size:11px;">{{ $course->code ?? 'N/A' }}</code></td>
+                                        <td>{{ $course->duration_months ? $course->duration_months . ' Months' : 'Flexible' }}</td>
+                                        <td>
+                                            <div style="font-weight:600; color:var(--text-primary);">₹{{ number_format($course->fee, 2) }}</div>
+                                            @if($course->discounted_fee)
+                                                <div style="font-size:11px; color:#15803d;">Offer: ₹{{ number_format($course->discounted_fee, 2) }}</div>
+                                            @endif
+                                        </td>
+                                        <td><span style="font-size:12px;">{{ $course->batch_timing ?? 'Regular' }}</span></td>
+                                        <td>
+                                            <span class="badge" style="background:{{ $course->status === 'open' ? '#f0fdf4; color:#15803d;' : '#fef2f2; color:#b91c1c;' }}">
+                                                {{ ucfirst($course->status) }}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">
+                                            No courses added yet.
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @elseif($library->category === 'hostel')
+                <!-- Hostel & PG: Rooms, Beds & Rules -->
+                <div class="card">
+                    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                        <div class="card-title">🏢 Hostel Rooms & Bed Availability ({{ $library->hostelRooms->count() }})</div>
+                        <div style="display:flex; gap:6px;">
+                            <span class="badge" style="background:#fdf2f8; color:#be185d;">{{ ucfirst($library->hostel_type ?? 'Co-ed') }}</span>
+                            @if($library->food_included)
+                                <span class="badge" style="background:#f0fdf4; color:#15803d;">Meals Included</span>
+                            @endif
+                        </div>
+                    </div>
+                    @if($library->curfew_time || $library->security_deposit)
+                        <div style="padding:12px 20px; background:#f8fafc; border-bottom:1px solid var(--border-color); font-size:12.5px; color:var(--text-secondary); display:flex; gap:20px;">
+                            @if($library->curfew_time)
+                                <div><strong>Curfew Time:</strong> {{ $library->curfew_time }}</div>
+                            @endif
+                            @if($library->security_deposit)
+                                <div><strong>Security Deposit:</strong> ₹{{ number_format($library->security_deposit, 2) }}</div>
+                            @endif
+                        </div>
+                    @endif
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Room #</th>
+                                    <th>Type</th>
+                                    <th>Beds (Avail / Total)</th>
+                                    <th>Rent / Bed</th>
+                                    <th>Features</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($library->hostelRooms as $room)
+                                    <tr>
+                                        <td><strong style="color:var(--text-primary);">{{ $room->room_number }}</strong></td>
+                                        <td style="text-transform:capitalize;">{{ str_replace('_', ' ', $room->room_type) }}</td>
+                                        <td>
+                                            <span style="font-weight:600; color:{{ $room->available_beds > 0 ? '#15803d' : '#b91c1c' }};">
+                                                {{ $room->available_beds }}
+                                            </span> / {{ $room->total_beds }}
+                                        </td>
+                                        <td><strong>₹{{ number_format($room->rent_per_bed, 2) }}</strong>/mo</td>
+                                        <td>
+                                            <div style="display:flex; gap:4px; font-size:11px;">
+                                                @if($room->is_ac) <span style="background:#e0f2fe; color:#0369a1; padding:1px 4px; border-radius:3px;">AC</span> @endif
+                                                @if($room->has_attached_bathroom) <span style="background:#f1f5f9; color:#475569; padding:1px 4px; border-radius:3px;">Bath</span> @endif
+                                                @if($room->has_balcony) <span style="background:#f1f5f9; color:#475569; padding:1px 4px; border-radius:3px;">Balcony</span> @endif
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <span class="badge" style="background:{{ $room->status === 'available' ? '#f0fdf4; color:#15803d;' : '#fffbeb; color:#b45309;' }}">
+                                                {{ ucfirst($room->status) }}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">
+                                            No rooms added yet.
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @elseif($library->category === 'mess')
+                <!-- Student Mess: Menus, Diet & Rates -->
+                <div class="card">
+                    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                        <div class="card-title">🍽️ Meal Plans & Menus ({{ $library->messMenus->count() }})</div>
+                        <div style="display:flex; gap:6px;">
+                            <span class="badge" style="background:#fff7ed; color:#c2410c;">{{ ucfirst(str_replace('_', ' ', $library->mess_type ?? 'Veg & Non-Veg')) }}</span>
+                            @if($library->delivery_available)
+                                <span class="badge" style="background:#f0fdf4; color:#15803d;">Tiffin Delivery Available</span>
+                            @endif
+                        </div>
+                    </div>
+                    @if($library->monthly_mess_rate || $library->daily_diet_rate)
+                        <div style="padding:12px 20px; background:#f8fafc; border-bottom:1px solid var(--border-color); font-size:12.5px; color:var(--text-secondary); display:flex; gap:20px;">
+                            @if($library->monthly_mess_rate)
+                                <div><strong>Monthly Rate:</strong> ₹{{ number_format($library->monthly_mess_rate, 2) }}/month</div>
+                            @endif
+                            @if($library->daily_diet_rate)
+                                <div><strong>Daily / Per Diet:</strong> ₹{{ number_format($library->daily_diet_rate, 2) }}/meal</div>
+                            @endif
+                        </div>
+                    @endif
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Plan Name</th>
+                                    <th>Meal Type</th>
+                                    <th>Diet</th>
+                                    <th>Monthly Price</th>
+                                    <th>Per Meal</th>
+                                    <th>Items</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($library->messMenus as $menu)
+                                    <tr>
+                                        <td><strong style="color:var(--text-primary);">{{ $menu->plan_name }}</strong></td>
+                                        <td style="text-transform:capitalize;">{{ str_replace('_', ' ', $menu->meal_type ?? 'All') }}</td>
+                                        <td>
+                                            <span class="badge" style="font-size:11px; {{ $menu->diet_category === 'pure_veg' ? 'background:#f0fdf4; color:#15803d;' : 'background:#fff7ed; color:#c2410c;' }}">
+                                                {{ ucfirst(str_replace('_', ' ', $menu->diet_category ?? 'Veg')) }}
+                                            </span>
+                                        </td>
+                                        <td><strong>{{ $menu->price_per_month ? '₹'.number_format($menu->price_per_month, 2) : 'N/A' }}</strong></td>
+                                        <td>{{ $menu->price_per_meal ? '₹'.number_format($menu->price_per_meal, 2) : 'N/A' }}</td>
+                                        <td style="font-size:12px; color:var(--text-secondary); max-width:200px;">
+                                            @if(is_array($menu->menu_items))
+                                                {{ implode(', ', $menu->menu_items) }}
+                                            @else
+                                                {{ $menu->menu_items ?? 'Standard thali items' }}
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">
+                                            No meal plans added yet.
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @endif
 
             <!-- Seat Availability Breakdown & Layout -->
             <div class="card">

@@ -67,12 +67,51 @@
         </div>
     </div>
 
+    <!-- Category Quick Tabs -->
+    <div style="display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
+        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), [])) }}" 
+           class="btn btn-sm {{ !request('category') ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
+            <span>All Listings</span>
+            <span style="background:rgba(255,255,255,0.25); border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['total'] }}</span>
+        </a>
+        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'library'])) }}" 
+           class="btn btn-sm {{ request('category') === 'library' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
+            <span>📚 Libraries</span>
+            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['library'] }}</span>
+        </a>
+        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'classes'])) }}" 
+           class="btn btn-sm {{ request('category') === 'classes' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
+            <span>🎓 Coaching Classes</span>
+            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['classes'] }}</span>
+        </a>
+        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'hostel'])) }}" 
+           class="btn btn-sm {{ request('category') === 'hostel' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
+            <span>🏢 Hostel & PG</span>
+            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['hostel'] }}</span>
+        </a>
+        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'mess'])) }}" 
+           class="btn btn-sm {{ request('category') === 'mess' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
+            <span>🍽️ Student Mess</span>
+            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['mess'] }}</span>
+        </a>
+    </div>
+
     <!-- Filters & Search Bar -->
     <div class="card" style="margin-bottom: 20px;">
         <div class="card-body" style="padding: 14px 20px;">
             <form action="{{ route('admin.libraries') }}" method="GET" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
                 <div style="flex:1; min-width:220px;">
-                    <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search by library name, owner, city, phone...">
+                    <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search by name, owner, city, phone...">
+                </div>
+
+                <div style="width:170px;">
+                    <select name="category" class="form-control" onchange="this.form.submit()">
+                        <option value="">Category: All</option>
+                        <option value="library" {{ request('category') === 'library' ? 'selected' : '' }}>📚 Library</option>
+                        <option value="classes" {{ request('category') === 'classes' ? 'selected' : '' }}>🎓 Coaching Classes</option>
+                        <option value="hostel" {{ request('category') === 'hostel' ? 'selected' : '' }}>🏢 Hostel & PG</option>
+                        <option value="mess" {{ request('category') === 'mess' ? 'selected' : '' }}>🍽️ Student Mess</option>
+                    </select>
                 </div>
 
                 <div style="width:160px;">
@@ -93,7 +132,7 @@
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-sm">Filter</button>
-                @if(request()->hasAny(['search', 'status', 'payment_status']))
+                @if(request()->hasAny(['search', 'category', 'status', 'payment_status']))
                     <a href="{{ route('admin.libraries') }}" class="btn btn-secondary btn-sm" style="color:var(--text-muted);">Reset</a>
                 @endif
             </form>
@@ -103,16 +142,17 @@
     <!-- Libraries Table -->
     <div class="card">
         <div class="card-header">
-            <div class="card-title">All Libraries ({{ $libraries->total() }})</div>
+            <div class="card-title">All Listings & Branches ({{ $libraries->total() }})</div>
         </div>
         <div class="table-responsive">
             <table>
                 <thead>
                     <tr>
-                        <th>Library</th>
+                        <th>Listing / Branch</th>
+                        <th>Category</th>
                         <th>Owner / Manager</th>
                         <th>Location</th>
-                        <th>Seats</th>
+                        <th>Capacity / Offerings</th>
                         <th>Registration Fee</th>
                         <th>Status</th>
                         <th style="text-align:right;">Actions</th>
@@ -137,6 +177,25 @@
                                 </div>
                             </td>
                             <td>
+                                @php
+                                    $catStyle = match($lib->category) {
+                                        'classes' => 'background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;',
+                                        'hostel' => 'background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8;',
+                                        'mess' => 'background:#fff7ed; color:#c2410c; border:1px solid #fed7aa;',
+                                        default => 'background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0;',
+                                    };
+                                    $catEmoji = match($lib->category) {
+                                        'classes' => '🎓',
+                                        'hostel' => '🏢',
+                                        'mess' => '🍽️',
+                                        default => '📚',
+                                    };
+                                @endphp
+                                <span class="badge" style="{{ $catStyle }} font-size:11px; font-weight:500;">
+                                    {{ $catEmoji }} {{ $lib->categoryModel->name ?? ucfirst($lib->category ?? 'Library') }}
+                                </span>
+                            </td>
+                            <td>
                                 @if($lib->owner)
                                     <div>
                                         <div style="font-weight: 500; color:var(--text-primary);">{{ $lib->owner->name }}</div>
@@ -159,12 +218,35 @@
                                 <div style="font-size:11px; color:var(--text-muted); max-width:180px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{{ $lib->address }}">{{ $lib->address }}</div>
                             </td>
                             <td>
-                                <div style="font-weight:500; color:var(--text-primary);">
-                                    {{ $lib->seats_count ?? $lib->total_seats }} total
-                                </div>
-                                <div style="font-size:11.5px; color:var(--success);">
-                                    {{ $lib->available_seats_count }} available
-                                </div>
+                                @if($lib->category === 'classes')
+                                    <div style="font-weight:500; color:var(--text-primary);">
+                                        {{ $lib->active_courses_count ?? 0 }} Courses
+                                    </div>
+                                    <div style="font-size:11.5px; color:var(--text-muted);">
+                                        {{ $lib->demo_class_available ? 'Demo Available' : 'Regular Batches' }}
+                                    </div>
+                                @elseif($lib->category === 'hostel')
+                                    <div style="font-weight:500; color:var(--text-primary);">
+                                        {{ $lib->total_rooms_count ?? 0 }} Rooms
+                                    </div>
+                                    <div style="font-size:11.5px; color:var(--text-muted);">
+                                        {{ ucfirst($lib->hostel_type ?? 'Co-ed') }}
+                                    </div>
+                                @elseif($lib->category === 'mess')
+                                    <div style="font-weight:500; color:var(--text-primary);">
+                                        {{ $lib->active_menus_count ?? 0 }} Meal Plans
+                                    </div>
+                                    <div style="font-size:11.5px; color:var(--text-muted);">
+                                        {{ ucfirst(str_replace('_', ' ', $lib->mess_type ?? 'Veg & Non-Veg')) }}
+                                    </div>
+                                @else
+                                    <div style="font-weight:500; color:var(--text-primary);">
+                                        {{ $lib->seats_count ?? $lib->total_seats }} total
+                                    </div>
+                                    <div style="font-size:11.5px; color:var(--success);">
+                                        {{ $lib->available_seats_count }} available
+                                    </div>
+                                @endif
                             </td>
                             <td>
                                 <div style="font-weight:600; color:var(--text-primary); font-size:13px;">₹{{ number_format($lib->registration_fee, 2) }}</div>

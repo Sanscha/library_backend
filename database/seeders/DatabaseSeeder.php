@@ -461,5 +461,7 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
+        // 13. Seed Core Platform Categories & Multi-Category Listings (Classes, Hostel, Mess)
+        $this->call(CategoryAndListingSeeder::class);
     }
 }

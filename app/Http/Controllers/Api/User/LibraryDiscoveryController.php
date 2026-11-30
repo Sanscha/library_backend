@@ -70,9 +70,19 @@ class LibraryDiscoveryController extends Controller
                 'CCTV 24x7',
             ];
 
-        // Starting price from active plans
-        $minPlan = $library->plans()->where('is_active', true)->min('price');
-        $startingPrice = $minPlan !== null ? (float) $minPlan : 499.00;
+        // Starting price resolution across categories
+        $startingPrice = 499.00;
+        if ($library->category === 'classes' && ! empty($library->courses_offered)) {
+            $minCourse = $library->courses()->where('is_active', true)->min('discounted_fee') ?? $library->courses()->where('is_active', true)->min('fee');
+            $startingPrice = $minCourse !== null ? (float) $minCourse : 5000.00;
+        } elseif ($library->category === 'hostel' && $library->monthly_rent_starting !== null) {
+            $startingPrice = (float) $library->monthly_rent_starting;
+        } elseif ($library->category === 'mess' && $library->monthly_mess_rate !== null) {
+            $startingPrice = (float) $library->monthly_mess_rate;
+        } else {
+            $minPlan = $library->plans()->where('is_active', true)->min('price');
+            $startingPrice = $minPlan !== null ? (float) $minPlan : 499.00;
+        }
 
         // Realistic rating and reviews
         $rating = round(4.7 + (($id % 4) * 0.08), 1);
@@ -80,6 +90,8 @@ class LibraryDiscoveryController extends Controller
 
         return [
             'id' => $library->id,
+            'category_id' => $library->category_id,
+            'category' => $library->category ?? 'library',
             'name' => $library->name,
             'slug' => $library->slug,
             'image' => $cover,
@@ -92,7 +104,7 @@ class LibraryDiscoveryController extends Controller
             'longitude' => $library->longitude,
             'phone' => $library->phone,
             'email' => $library->email,
-            'description' => $library->description ?? 'Premium air-conditioned study hall with ergonomic seating, silent zones, high-speed Wi-Fi, and 24x7 power backup.',
+            'description' => $library->description ?? 'Premium study facility with modern amenities and dedicated management.',
             'amenities' => $amenities,
             'operating_hours' => $library->operating_hours ?? [
                 'opening_time' => '07:00',
@@ -104,6 +116,34 @@ class LibraryDiscoveryController extends Controller
                     'full_day' => ['start' => '07:00', 'end' => '22:00', 'label' => 'Full Day (7 AM - 10 PM)'],
                 ],
             ],
+            // Category: Classes details
+            'courses_offered' => $library->courses_offered ?? [],
+            'batch_timings' => $library->batch_timings ?? [],
+            'demo_class_available' => (bool) $library->demo_class_available,
+            'faculty_details' => $library->faculty_details,
+            'courses' => $library->relationLoaded('courses') ? $library->courses : null,
+
+            // Category: Hostel / PG details
+            'hostel_type' => $library->hostel_type,
+            'room_types' => $library->room_types ?? [],
+            'monthly_rent_starting' => $library->monthly_rent_starting !== null ? (float) $library->monthly_rent_starting : null,
+            'security_deposit' => $library->security_deposit !== null ? (float) $library->security_deposit : null,
+            'curfew_time' => $library->curfew_time,
+            'food_included' => (bool) $library->food_included,
+            'hostel_rooms' => $library->relationLoaded('hostelRooms') ? $library->hostelRooms : null,
+
+            // Category: Mess & Dining details
+            'mess_type' => $library->mess_type,
+            'meal_offerings' => $library->meal_offerings ?? [],
+            'monthly_mess_rate' => $library->monthly_mess_rate !== null ? (float) $library->monthly_mess_rate : null,
+            'daily_diet_rate' => $library->daily_diet_rate !== null ? (float) $library->daily_diet_rate : null,
+            'delivery_available' => (bool) $library->delivery_available,
+            'mess_menus' => $library->relationLoaded('messMenus') ? $library->messMenus : null,
+
+            // General & Seat Details
+            'contact_person' => $library->contact_person,
+            'website' => $library->website,
+            'is_featured' => (bool) $library->is_featured,
             'total_seats' => $library->total_seats_count ?? $library->total_seats,
             'available_seats_count' => $library->available_seats_count ?? 0,
             'occupied_seats_count' => $library->occupied_seats_count ?? 0,
@@ -118,7 +158,7 @@ class LibraryDiscoveryController extends Controller
     }
 
     /**
-     * Browse nearby libraries with real-time empty seat counts and rich media.
+     * Browse nearby libraries and student facilities with category filtering.
      */
     public function index(Request $request): JsonResponse
     {
@@ -137,6 +177,13 @@ class LibraryDiscoveryController extends Controller
                     $q->where('status', 'occupied');
                 },
             ]);
+
+        // Filter by category (e.g. library, classes, hostel, mess)
+        if ($category = $request->input('category')) {
+            if ($category !== 'all') {
+                $query->where('category', $category);
+            }
+        }
 
         // Search by keyword
         if ($search = $request->input('search')) {
@@ -184,6 +231,11 @@ class LibraryDiscoveryController extends Controller
     public function show(int|string $id): JsonResponse
     {
         $library = Library::where('status', 'active')
+            ->with([
+                'courses' => fn ($q) => $q->where('is_active', true),
+                'hostelRooms',
+                'messMenus' => fn ($q) => $q->where('is_active', true),
+            ])
             ->withCount([
                 'seats as total_seats_count',
                 'seats as available_seats_count' => function ($q) {
@@ -243,6 +295,9 @@ class LibraryDiscoveryController extends Controller
             'facilities' => $facilities,
             'plans' => $plans,
             'rules' => $rules,
+            'courses' => $library->courses,
+            'hostel_rooms' => $library->hostelRooms,
+            'mess_menus' => $library->messMenus,
             'summary' => [
                 'total_seats' => $library->total_seats_count,
                 'available_seats_count' => $library->available_seats_count,

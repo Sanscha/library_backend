@@ -20,6 +20,8 @@ class Library extends Model
      */
     protected $fillable = [
         'user_id',
+        'category_id',
+        'category',
         'name',
         'slug',
         'image',
@@ -36,6 +38,24 @@ class Library extends Model
         'amenities',
         'operating_hours',
         'total_seats',
+        'courses_offered',
+        'batch_timings',
+        'demo_class_available',
+        'faculty_details',
+        'hostel_type',
+        'room_types',
+        'monthly_rent_starting',
+        'security_deposit',
+        'curfew_time',
+        'food_included',
+        'mess_type',
+        'meal_offerings',
+        'monthly_mess_rate',
+        'daily_diet_rate',
+        'delivery_available',
+        'contact_person',
+        'website',
+        'is_featured',
         'registration_fee',
         'payout_method',
         'payout_upi_id',
@@ -59,11 +79,67 @@ class Library extends Model
             'amenities' => 'array',
             'gallery' => 'array',
             'operating_hours' => 'array',
+            'courses_offered' => 'array',
+            'batch_timings' => 'array',
+            'demo_class_available' => 'boolean',
+            'room_types' => 'array',
+            'monthly_rent_starting' => 'decimal:2',
+            'security_deposit' => 'decimal:2',
+            'food_included' => 'boolean',
+            'meal_offerings' => 'array',
+            'monthly_mess_rate' => 'decimal:2',
+            'daily_diet_rate' => 'decimal:2',
+            'delivery_available' => 'boolean',
+            'is_featured' => 'boolean',
             'latitude' => 'float',
             'longitude' => 'float',
             'total_seats' => 'integer',
             'registration_fee' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Get the category this listing belongs to.
+     */
+    public function categoryModel(): BelongsTo
+    {
+        return $this->belongsTo(Category::class, 'category_id');
+    }
+
+    /**
+     * Get all courses for coaching classes listings.
+     */
+    public function courses(): HasMany
+    {
+        return $this->hasMany(Course::class);
+    }
+
+    /**
+     * Get all hostel rooms for hostel/PG listings.
+     */
+    public function hostelRooms(): HasMany
+    {
+        return $this->hasMany(HostelRoom::class);
+    }
+
+    /**
+     * Get all mess meal plans for mess listings.
+     */
+    public function messMenus(): HasMany
+    {
+        return $this->hasMany(MessMenu::class);
+    }
+
+    /**
+     * Scope query by category string.
+     */
+    public function scopeOfCategory(Builder $query, ?string $cat): Builder
+    {
+        if (empty($cat) || $cat === 'all') {
+            return $query;
+        }
+
+        return $query->where('category', $cat);
     }
 
     /**

@@ -4,8 +4,12 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Models\Category;
+use App\Models\Course;
 use App\Models\Facility;
+use App\Models\HostelRoom;
 use App\Models\Library;
+use App\Models\MessMenu;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Seat;
@@ -93,6 +97,17 @@ class AdminController extends Controller
         $libraryRegRevenue = Payment::where('type', 'library_registration')->where('status', 'completed')->sum('amount');
         $studentBookingRevenue = Payment::where('type', '!=', 'library_registration')->where('status', 'completed')->sum('amount');
 
+        // Multi-category metrics
+        $categoryBreakdown = [
+            'library' => Library::where('category', 'library')->count(),
+            'classes' => Library::where('category', 'classes')->count(),
+            'hostel' => Library::where('category', 'hostel')->count(),
+            'mess' => Library::where('category', 'mess')->count(),
+        ];
+        $totalCourses = Course::where('is_active', true)->count();
+        $totalHostelBeds = HostelRoom::sum('total_beds');
+        $totalMessMenus = MessMenu::where('is_active', true)->count();
+
         $totalSeats = Seat::count();
         $occupiedSeats = Seat::where('status', 'occupied')->count();
         $reservedSeats = Seat::where('status', 'reserved')->count();
@@ -151,7 +166,11 @@ class AdminController extends Controller
             'recentPayments',
             'recentBookings',
             'recentLibraries',
-            'recentUsers'
+            'recentUsers',
+            'categoryBreakdown',
+            'totalCourses',
+            'totalHostelBeds',
+            'totalMessMenus'
         ));
     }
 
@@ -160,7 +179,7 @@ class AdminController extends Controller
      */
     public function libraries(Request $request): View
     {
-        $query = Library::with(['owner', 'seats'])
+        $query = Library::with(['owner', 'seats', 'categoryModel'])
             ->withCount([
                 'seats as total_seats_count',
                 'seats as available_seats_count' => function ($q) {
@@ -168,6 +187,13 @@ class AdminController extends Controller
                 },
                 'seats as occupied_seats_count' => function ($q) {
                     $q->where('status', 'occupied');
+                },
+                'courses as active_courses_count' => function ($q) {
+                    $q->where('is_active', true);
+                },
+                'hostelRooms as total_rooms_count',
+                'messMenus as active_menus_count' => function ($q) {
+                    $q->where('is_active', true);
                 },
             ])
             ->latest();
@@ -177,12 +203,17 @@ class AdminController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('address', 'like', "%{$search}%")
                     ->orWhere('city', 'like', "%{$search}%")
+                    ->orWhere('category', 'like', "%{$search}%")
                     ->orWhereHas('owner', function ($oq) use ($search) {
                         $oq->where('name', 'like', "%{$search}%")
                             ->orWhere('email', 'like', "%{$search}%")
                             ->orWhere('phone', 'like', "%{$search}%");
                     });
             });
+        }
+
+        if ($category = $request->input('category')) {
+            $query->where('category', $category);
         }
 
         if ($paymentStatus = $request->input('payment_status')) {
@@ -200,9 +231,15 @@ class AdminController extends Controller
             'active' => Library::where('status', 'active')->count(),
             'pending_payment' => Library::where('payment_status', 'unpaid')->count(),
             'reg_revenue' => Payment::where('type', 'library_registration')->where('status', 'completed')->sum('amount'),
+            'library' => Library::where('category', 'library')->count(),
+            'classes' => Library::where('category', 'classes')->count(),
+            'hostel' => Library::where('category', 'hostel')->count(),
+            'mess' => Library::where('category', 'mess')->count(),
         ];
 
-        return view('admin.libraries', compact('libraries', 'metrics'));
+        $categories = Category::where('is_active', true)->orderBy('sort_order')->get();
+
+        return view('admin.libraries', compact('libraries', 'metrics', 'categories'));
     }
 
     /**
@@ -210,7 +247,7 @@ class AdminController extends Controller
      */
     public function showLibrary(int|string $id): View
     {
-        $library = Library::with(['owner', 'seats', 'facilities'])->findOrFail($id);
+        $library = Library::with(['owner', 'seats', 'facilities', 'categoryModel', 'courses', 'hostelRooms', 'messMenus'])->findOrFail($id);
 
         if ($library->facilities->isEmpty()) {
             $facilities = Facility::seedDefaultsForLibrary($library->id);
@@ -234,7 +271,7 @@ class AdminController extends Controller
      */
     public function getLibraryJson(int|string $id): JsonResponse
     {
-        $library = Library::with(['owner', 'seats', 'facilities'])->findOrFail($id);
+        $library = Library::with(['owner', 'seats', 'facilities', 'categoryModel', 'courses', 'hostelRooms', 'messMenus'])->findOrFail($id);
 
         if ($library->facilities->isEmpty()) {
             $facilities = Facility::seedDefaultsForLibrary($library->id);
