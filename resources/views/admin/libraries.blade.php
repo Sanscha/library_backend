@@ -1,6 +1,11 @@
 @extends('layouts.admin')
 
-@section('title', 'Libraries & Owners')
+@section('title', 'Listings & Owners')
+
+@section('topbar_actions')
+    <a href="{{ route('admin.categories') }}" class="btn btn-secondary btn-sm">Manage Categories</a>
+    <button type="button" class="btn btn-primary btn-sm" onclick="openModal('addListingModal')">+ Add Listing</button>
+@endsection
 
 @section('content')
 
@@ -68,32 +73,28 @@
     </div>
 
     <!-- Category Quick Tabs -->
-    <div style="display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
+    <div style="display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; align-items:center;">
         <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), [])) }}" 
            class="btn btn-sm {{ !request('category') ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
             <span>All Listings</span>
             <span style="background:rgba(255,255,255,0.25); border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['total'] }}</span>
         </a>
-        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'library'])) }}" 
-           class="btn btn-sm {{ request('category') === 'library' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
-            <span>📚 Libraries</span>
-            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['library'] }}</span>
-        </a>
-        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'classes'])) }}" 
-           class="btn btn-sm {{ request('category') === 'classes' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
-            <span>🎓 Coaching Classes</span>
-            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['classes'] }}</span>
-        </a>
-        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'hostel'])) }}" 
-           class="btn btn-sm {{ request('category') === 'hostel' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
-            <span>🏢 Hostel & PG</span>
-            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['hostel'] }}</span>
-        </a>
-        <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => 'mess'])) }}" 
-           class="btn btn-sm {{ request('category') === 'mess' ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
-            <span>🍽️ Student Mess</span>
-            <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $metrics['mess'] }}</span>
-        </a>
+        @foreach($categories as $cat)
+            @php
+                $emoji = match($cat->slug) {
+                    'classes' => '🎓',
+                    'hostel' => '🏢',
+                    'mess' => '🍽️',
+                    'library' => '📚',
+                    default => '🏷️',
+                };
+            @endphp
+            <a href="{{ route('admin.libraries', array_merge(request()->except('category', 'page'), ['category' => $cat->slug])) }}" 
+               class="btn btn-sm {{ request('category') === $cat->slug ? 'btn-primary' : 'btn-secondary' }}" style="display:inline-flex; align-items:center; gap:6px;">
+                <span>{{ $emoji }} {{ $cat->name }}</span>
+                <span style="opacity:0.85; border-radius:12px; padding:1px 6px; font-size:11px;">{{ $cat->libraries_count ?? ($metrics[$cat->slug] ?? 0) }}</span>
+            </a>
+        @endforeach
     </div>
 
     <!-- Filters & Search Bar -->
@@ -104,13 +105,12 @@
                     <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search by name, owner, city, phone...">
                 </div>
 
-                <div style="width:170px;">
+                <div style="width:185px;">
                     <select name="category" class="form-control" onchange="this.form.submit()">
                         <option value="">Category: All</option>
-                        <option value="library" {{ request('category') === 'library' ? 'selected' : '' }}>📚 Library</option>
-                        <option value="classes" {{ request('category') === 'classes' ? 'selected' : '' }}>🎓 Coaching Classes</option>
-                        <option value="hostel" {{ request('category') === 'hostel' ? 'selected' : '' }}>🏢 Hostel & PG</option>
-                        <option value="mess" {{ request('category') === 'mess' ? 'selected' : '' }}>🍽️ Student Mess</option>
+                        @foreach($categories as $cat)
+                            <option value="{{ $cat->slug }}" {{ request('category') === $cat->slug ? 'selected' : '' }}>{{ $cat->name }}</option>
+                        @endforeach
                     </select>
                 </div>
 
@@ -165,7 +165,7 @@
                                 <div style="display:flex; align-items:center; gap:10px;">
                                     <div style="width:34px; height:34px; border-radius:6px; background:#eff6ff; color:#2563eb; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:14px; border:1px solid #dbeafe; overflow:hidden;">
                                         @if($lib->image)
-                                            <img src="{{ asset('storage/' . $lib->image) }}" alt="{{ $lib->name }}" style="width:100%; height:100%; object-fit:cover;">
+                                            <img src="{{ str_starts_with($lib->image, 'http') ? $lib->image : asset('storage/' . $lib->image) }}" alt="{{ $lib->name }}" style="width:100%; height:100%; object-fit:cover;">
                                         @else
                                             {{ strtoupper(substr($lib->name, 0, 1)) }}
                                         @endif
@@ -182,13 +182,15 @@
                                         'classes' => 'background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;',
                                         'hostel' => 'background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8;',
                                         'mess' => 'background:#fff7ed; color:#c2410c; border:1px solid #fed7aa;',
-                                        default => 'background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0;',
+                                        'library' => 'background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0;',
+                                        default => 'background:#f1f5f9; color:#334155; border:1px solid #cbd5e1;',
                                     };
                                     $catEmoji = match($lib->category) {
                                         'classes' => '🎓',
                                         'hostel' => '🏢',
                                         'mess' => '🍽️',
-                                        default => '📚',
+                                        'library' => '📚',
+                                        default => '🏷️',
                                     };
                                 @endphp
                                 <span class="badge" style="{{ $catStyle }} font-size:11px; font-weight:500;">
@@ -287,8 +289,8 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" style="text-align:center; padding: 32px; color: var(--text-muted);">
-                                No registered libraries found.
+                            <td colspan="8" style="text-align:center; padding: 32px; color: var(--text-muted);">
+                                No listings found for the selected filter.
                             </td>
                         </tr>
                     @endforelse
@@ -301,6 +303,285 @@
                 {{ $libraries->links() }}
             </div>
         @endif
+    </div>
+
+    <!-- Add Listing Modal (Supports Library, Classes, Hostel, Mess & Custom Categories) -->
+    <div id="addListingModal" class="modal">
+        <div class="modal-content" style="max-width: 760px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3>Add New Listing &amp; Category Details</h3>
+                <button type="button" class="modal-close" onclick="closeModal('addListingModal')">&times;</button>
+            </div>
+            <form action="{{ route('admin.libraries.store') }}" method="POST" enctype="multipart/form-data" style="display:flex; flex-direction:column; overflow:hidden;">
+                @csrf
+                <div class="modal-body" style="overflow-y:auto; flex:1;">
+                    <!-- Category & Listing Name -->
+                    <div class="grid grid-cols-2">
+                        <div class="form-group">
+                            <label for="add_listing_category">Category *</label>
+                            <select id="add_listing_category" name="category" class="form-control" onchange="toggleCategoryFields(this.value)" required>
+                                @foreach($categories as $cat)
+                                    <option value="{{ $cat->slug }}" {{ request('category', 'library') === $cat->slug ? 'selected' : '' }}>
+                                        {{ $cat->name }} ({{ $cat->slug }})
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="add_listing_name">Listing / Institute / Property Name *</label>
+                            <input type="text" id="add_listing_name" name="name" class="form-control" placeholder="e.g. Apex Coaching Academy" required>
+                        </div>
+                    </div>
+
+                    <!-- Owner / Manager Selection -->
+                    <div style="background:#f8fafc; border:1px solid var(--border-color); border-radius:8px; padding:14px; margin-bottom:16px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <label style="font-size:12px; font-weight:600; color:var(--text-primary); margin:0;">Owner / Manager Account *</label>
+                            <div style="display:flex; gap:14px; font-size:12.5px;">
+                                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+                                    <input type="radio" name="owner_mode" value="existing" checked onchange="toggleOwnerMode('existing')"> Existing User
+                                </label>
+                                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+                                    <input type="radio" name="owner_mode" value="new" onchange="toggleOwnerMode('new')"> Create New Manager
+                                </label>
+                            </div>
+                        </div>
+
+                        <div id="owner_existing_fields">
+                            <select name="user_id" id="add_listing_user_id" class="form-control">
+                                <option value="">Select Owner / Manager...</option>
+                                @foreach($managers as $mgr)
+                                    <option value="{{ $mgr->id }}">{{ $mgr->name }} ({{ $mgr->email }} - {{ $mgr->role }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div id="owner_new_fields" style="display:none;">
+                            <div class="grid grid-cols-2">
+                                <div class="form-group">
+                                    <label>Manager Name *</label>
+                                    <input type="text" name="owner_name" class="form-control" placeholder="Full Name">
+                                </div>
+                                <div class="form-group">
+                                    <label>Manager Phone *</label>
+                                    <input type="text" name="owner_phone" class="form-control" placeholder="10-digit phone">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2">
+                                <div class="form-group" style="margin-bottom:0;">
+                                    <label>Manager Email *</label>
+                                    <input type="email" name="owner_email" class="form-control" placeholder="owner@example.com">
+                                </div>
+                                <div class="form-group" style="margin-bottom:0;">
+                                    <label>Password *</label>
+                                    <input type="password" name="owner_password" class="form-control" placeholder="Min 6 characters">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Address & Location -->
+                    <div class="form-group">
+                        <label for="add_listing_address">Full Street Address *</label>
+                        <input type="text" id="add_listing_address" name="address" class="form-control" placeholder="Plot / Building / Landmark" required>
+                    </div>
+
+                    <div class="grid grid-cols-3">
+                        <div class="form-group">
+                            <label>City</label>
+                            <input type="text" name="city" class="form-control" placeholder="Pune">
+                        </div>
+                        <div class="form-group">
+                            <label>State</label>
+                            <input type="text" name="state" class="form-control" placeholder="Maharashtra">
+                        </div>
+                        <div class="form-group">
+                            <label>Pincode</label>
+                            <input type="text" name="pincode" class="form-control" placeholder="411005">
+                        </div>
+                    </div>
+
+                    <!-- Contact & Media -->
+                    <div class="grid grid-cols-2">
+                        <div class="form-group">
+                            <label>Contact Phone</label>
+                            <input type="text" name="phone" class="form-control" placeholder="98XXXXXXXX">
+                        </div>
+                        <div class="form-group">
+                            <label>Contact Email</label>
+                            <input type="email" name="email" class="form-control" placeholder="info@example.com">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2">
+                        <div class="form-group">
+                            <label>Contact Person</label>
+                            <input type="text" name="contact_person" class="form-control" placeholder="Manager / Coordinator">
+                        </div>
+                        <div class="form-group">
+                            <label>Website</label>
+                            <input type="text" name="website" class="form-control" placeholder="https://...">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2">
+                        <div class="form-group">
+                            <label>Cover Image URL (optional)</label>
+                            <input type="text" name="image" class="form-control" placeholder="https://...">
+                        </div>
+                        <div class="form-group">
+                            <label>Or Upload Cover Image</label>
+                            <input type="file" name="image_file" class="form-control" accept="image/*">
+                        </div>
+                    </div>
+
+                    <!-- Category-Specific Details -->
+                    <div id="cat_fields_library" style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:14px; margin-bottom:14px;">
+                        <div style="font-size:12.5px; font-weight:600; color:#15803d; margin-bottom:10px;">📚 Study Library Details</div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>Total Seating Capacity</label>
+                            <input type="number" name="total_seats" class="form-control" value="40" min="0">
+                        </div>
+                    </div>
+
+                    <div id="cat_fields_classes" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:14px; margin-bottom:14px;">
+                        <div style="font-size:12.5px; font-weight:600; color:#1d4ed8; margin-bottom:10px;">🎓 Coaching Classes Details</div>
+                        <div class="form-group">
+                            <label>Courses Offered (comma-separated)</label>
+                            <input type="text" name="courses_offered" class="form-control" placeholder="UPSC Foundation, MPSC Rajyaseva, Banking PO">
+                        </div>
+                        <div class="form-group">
+                            <label>Batch Timings (comma-separated)</label>
+                            <input type="text" name="batch_timings" class="form-control" placeholder="Morning 8 AM - 11 AM, Evening 6 PM - 9 PM">
+                        </div>
+                        <div class="form-group">
+                            <label>Faculty &amp; Mentors Summary</label>
+                            <textarea name="faculty_details" class="form-control" rows="2" placeholder="Experienced educators, subject experts..."></textarea>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                                <input type="checkbox" name="demo_class_available" value="1" checked>
+                                <span>Free Demo Class Available</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="cat_fields_hostel" style="display:none; background:#fdf2f8; border:1px solid #fbcfe8; border-radius:8px; padding:14px; margin-bottom:14px;">
+                        <div style="font-size:12.5px; font-weight:600; color:#be185d; margin-bottom:10px;">🏢 Hostel &amp; PG Details</div>
+                        <div class="grid grid-cols-3">
+                            <div class="form-group">
+                                <label>Hostel Type</label>
+                                <select name="hostel_type" class="form-control">
+                                    <option value="boys">Boys Only</option>
+                                    <option value="girls">Girls Only</option>
+                                    <option value="co_ed">Co-ed</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Starting Monthly Rent (₹)</label>
+                                <input type="number" step="0.01" name="monthly_rent_starting" class="form-control" placeholder="4500">
+                            </div>
+                            <div class="form-group">
+                                <label>Security Deposit (₹)</label>
+                                <input type="number" step="0.01" name="security_deposit" class="form-control" placeholder="3000">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2">
+                            <div class="form-group">
+                                <label>Room Types (comma-separated)</label>
+                                <input type="text" name="room_types" class="form-control" placeholder="Single Private, 2-Sharing AC, 3-Sharing">
+                            </div>
+                            <div class="form-group">
+                                <label>Curfew / Gate Closing Time</label>
+                                <input type="text" name="curfew_time" class="form-control" placeholder="10:30 PM">
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                                <input type="checkbox" name="food_included" value="1">
+                                <span>Meals / Food Included in Rent</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="cat_fields_mess" style="display:none; background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:14px; margin-bottom:14px;">
+                        <div style="font-size:12.5px; font-weight:600; color:#c2410c; margin-bottom:10px;">🍽️ Student Mess &amp; Dining Details</div>
+                        <div class="grid grid-cols-3">
+                            <div class="form-group">
+                                <label>Mess Type</label>
+                                <select name="mess_type" class="form-control">
+                                    <option value="pure_veg">Pure Veg</option>
+                                    <option value="veg_non_veg">Veg &amp; Non-Veg</option>
+                                    <option value="jain">Jain Special</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Monthly Mess Rate (₹)</label>
+                                <input type="number" step="0.01" name="monthly_mess_rate" class="form-control" placeholder="2800">
+                            </div>
+                            <div class="form-group">
+                                <label>Daily / Per Diet Rate (₹)</label>
+                                <input type="number" step="0.01" name="daily_diet_rate" class="form-control" placeholder="90">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Meal Offerings (comma-separated)</label>
+                            <input type="text" name="meal_offerings" class="form-control" placeholder="Lunch, Dinner, Tiffin Box, Sunday Special">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                                <input type="checkbox" name="delivery_available" value="1">
+                                <span>Tiffin Delivery to Hostels Available</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Amenities, Description & Status -->
+                    <div class="form-group">
+                        <label>Amenities / Highlights (comma-separated)</label>
+                        <input type="text" name="amenities" class="form-control" placeholder="Wi-Fi, AC, CCTV, Power Backup, RO Water">
+                    </div>
+
+                    <div class="form-group">
+                        <label>Description</label>
+                        <textarea name="description" class="form-control" rows="2" placeholder="Detailed overview of this listing..."></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-3">
+                        <div class="form-group">
+                            <label>Onboarding Fee (₹)</label>
+                            <input type="number" step="0.01" name="registration_fee" class="form-control" value="{{ $defaultRegistrationFee }}">
+                        </div>
+                        <div class="form-group">
+                            <label>Payment Status</label>
+                            <select name="payment_status" class="form-control">
+                                <option value="paid">Paid</option>
+                                <option value="unpaid">Unpaid</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Listing Status</label>
+                            <select name="status" class="form-control">
+                                <option value="active">Active</option>
+                                <option value="pending_payment">Pending Payment</option>
+                                <option value="suspended">Suspended</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                            <input type="checkbox" name="is_featured" value="1">
+                            <span>Mark as Featured Listing in App</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('addListingModal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Create Listing</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- Library Details Modal -->
@@ -383,5 +664,44 @@
         document.getElementById('modalLibraryBody').innerHTML = html;
         openModal('libraryDetailsModal');
     }
+
+    function toggleOwnerMode(mode) {
+        const existingBox = document.getElementById('owner_existing_fields');
+        const newBox = document.getElementById('owner_new_fields');
+        const userSelect = document.getElementById('add_listing_user_id');
+
+        if (mode === 'new') {
+            existingBox.style.display = 'none';
+            newBox.style.display = 'block';
+            if (userSelect) userSelect.removeAttribute('required');
+        } else {
+            existingBox.style.display = 'block';
+            newBox.style.display = 'none';
+            if (userSelect) userSelect.setAttribute('required', 'required');
+        }
+    }
+
+    function toggleCategoryFields(category) {
+        const panels = {
+            library: document.getElementById('cat_fields_library'),
+            classes: document.getElementById('cat_fields_classes'),
+            hostel: document.getElementById('cat_fields_hostel'),
+            mess: document.getElementById('cat_fields_mess'),
+        };
+
+        Object.keys(panels).forEach(key => {
+            if (panels[key]) {
+                panels[key].style.display = (key === category) ? 'block' : 'none';
+            }
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const catSelect = document.getElementById('add_listing_category');
+        if (catSelect) {
+            toggleCategoryFields(catSelect.value);
+        }
+        toggleOwnerMode('existing');
+    });
 </script>
 @endsection

@@ -45,6 +45,9 @@ class Category extends Model
      */
     protected $appends = [
         'listings_count',
+        'supports_seat_booking',
+        'requires_payment',
+        'display_type',
     ];
 
     /**
@@ -66,6 +69,30 @@ class Category extends Model
     public function getListingsCountAttribute(): int
     {
         return (int) ($this->attributes['libraries_count'] ?? $this->libraries()->count());
+    }
+
+    /**
+     * Only Study Library supports paid seat booking.
+     */
+    public function getSupportsSeatBookingAttribute(): bool
+    {
+        return $this->slug === self::SLUG_LIBRARY;
+    }
+
+    /**
+     * Only Study Library requires payment for bookings/onboarding.
+     */
+    public function getRequiresPaymentAttribute(): bool
+    {
+        return $this->slug === self::SLUG_LIBRARY;
+    }
+
+    /**
+     * Display mode in app: seat_booking for library, banner for all other categories.
+     */
+    public function getDisplayTypeAttribute(): string
+    {
+        return $this->slug === self::SLUG_LIBRARY ? 'seat_booking' : 'banner';
     }
 
     /**

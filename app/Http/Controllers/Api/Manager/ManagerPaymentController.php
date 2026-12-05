@@ -34,6 +34,23 @@ class ManagerPaymentController extends Controller
             ], 404);
         }
 
+        if (($library->category ?? 'library') !== 'library') {
+            return response()->json([
+                'success' => true,
+                'requires_payment' => false,
+                'message' => 'No payment is required for non-library banner listings.',
+                'library' => [
+                    'id' => $library->id,
+                    'name' => $library->name,
+                    'category' => $library->category,
+                    'payment_status' => $library->payment_status,
+                    'status' => $library->status,
+                    'registration_fee' => 0.0,
+                ],
+                'payment' => null,
+            ], 200);
+        }
+
         $paymentRef = 'LIBREG-'.date('Ymd').'-'.strtoupper(Str::random(5));
         $upiDetails = $this->paymentService->generateUpiQr(
             (float) $library->registration_fee,
@@ -95,6 +112,19 @@ class ManagerPaymentController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if (($library->category ?? 'library') !== 'library') {
+            $library->payment_status = 'waived';
+            $library->status = 'active';
+            $library->save();
+
+            return response()->json([
+                'success' => true,
+                'requires_payment' => false,
+                'message' => 'Non-library banner listings do not require payment and are active.',
+                'library' => $library,
+            ], 200);
         }
 
         if ($library->payment_status === 'paid') {
@@ -298,6 +328,13 @@ class ManagerPaymentController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if (($library->category ?? 'library') !== 'library') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Payout settings are only available for Study Library vendors.',
+            ], 403);
         }
 
         if ($fields['payout_method'] === 'upi' && empty($fields['payout_upi_id'])) {

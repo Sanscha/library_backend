@@ -88,14 +88,38 @@ class LibraryDiscoveryController extends Controller
         $rating = round(4.7 + (($id % 4) * 0.08), 1);
         $reviewsCount = 45 + ($id * 17);
 
+        $categorySlug = $library->category ?? 'library';
+        $isLibrary = $categorySlug === 'library';
+        $catModel = $library->relationLoaded('categoryModel') ? $library->categoryModel : null;
+
         return [
             'id' => $library->id,
             'category_id' => $library->category_id,
-            'category' => $library->category ?? 'library',
+            'category' => $categorySlug,
+            'category_name' => $catModel?->name ?? ucfirst($categorySlug),
+            'supports_seat_booking' => $isLibrary,
+            'requires_payment' => $isLibrary,
+            'display_type' => $isLibrary ? 'seat_booking' : 'banner',
             'name' => $library->name,
             'slug' => $library->slug,
             'image' => $cover,
             'gallery' => $formattedGallery,
+            'banner' => [
+                'id' => $library->id,
+                'category' => $categorySlug,
+                'category_name' => $catModel?->name ?? ucfirst($categorySlug),
+                'title' => $library->name,
+                'subtitle' => $library->city ? "{$library->address}, {$library->city}" : $library->address,
+                'banner_image' => $cover,
+                'gallery' => $formattedGallery,
+                'badge_text' => $catModel?->badge_text,
+                'color' => $catModel?->color ?? '#FF6B00',
+                'starting_price' => $startingPrice,
+                'cta_text' => $isLibrary ? 'Book Seat' : 'View Details',
+                'supports_seat_booking' => $isLibrary,
+                'requires_payment' => $isLibrary,
+                'inner_details_endpoint' => "/api/user/libraries/{$library->id}",
+            ],
             'address' => $library->address,
             'city' => $library->city,
             'state' => $library->state,
@@ -168,6 +192,7 @@ class LibraryDiscoveryController extends Controller
 
         $query = Library::query()
             ->where('status', 'active')
+            ->with(['categoryModel'])
             ->withCount([
                 'seats as total_seats_count',
                 'seats as available_seats_count' => function ($q) {
@@ -226,12 +251,112 @@ class LibraryDiscoveryController extends Controller
     }
 
     /**
-     * View specific library profile with all available/empty seats, plans, and full details.
+     * Browse non-library category listings (Classes, Hostel, Mess, etc.) as clickable banners for the app.
+     */
+    public function banners(Request $request): JsonResponse
+    {
+        $query = Library::query()
+            ->where('status', 'active')
+            ->with([
+                'categoryModel',
+                'courses' => fn ($q) => $q->where('is_active', true),
+                'hostelRooms',
+                'messMenus' => fn ($q) => $q->where('is_active', true),
+            ])
+            ->withCount([
+                'courses as active_courses_count' => fn ($q) => $q->where('is_active', true),
+                'hostelRooms as total_rooms_count',
+                'messMenus as active_menus_count' => fn ($q) => $q->where('is_active', true),
+            ]);
+
+        if ($category = $request->input('category')) {
+            if ($category !== 'all') {
+                $query->where('category', $category);
+            }
+        } elseif (! $request->boolean('include_library')) {
+            $query->where('category', '!=', 'library');
+        }
+
+        if ($city = $request->input('city')) {
+            $query->where('city', 'like', "%{$city}%");
+        }
+
+        if ($request->boolean('featured')) {
+            $query->where('is_featured', true);
+        }
+
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('address', 'like', "%{$search}%")
+                    ->orWhere('city', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%");
+            });
+        }
+
+        $banners = $query->orderByDesc('is_featured')->latest()->paginate(20)->withQueryString();
+
+        $formattedBanners = collect($banners->items())->map(function (Library $lib) {
+            $formatted = self::formatLibrary($lib);
+            $cat = $lib->category ?? 'library';
+
+            return [
+                'id' => $lib->id,
+                'category' => $cat,
+                'category_name' => $formatted['category_name'],
+                'title' => $lib->name,
+                'subtitle' => $lib->city ? "{$lib->address}, {$lib->city}" : $lib->address,
+                'banner_image' => $formatted['image'],
+                'gallery' => $formatted['gallery'],
+                'badge_text' => $lib->categoryModel?->badge_text,
+                'color' => $lib->categoryModel?->color ?? '#FF6B00',
+                'starting_price' => $formatted['starting_price'],
+                'is_featured' => (bool) $lib->is_featured,
+                'supports_seat_booking' => $cat === 'library',
+                'requires_payment' => $cat === 'library',
+                'display_type' => $cat === 'library' ? 'seat_booking' : 'banner',
+                'inner_details_endpoint' => "/api/user/banners/{$lib->id}",
+                'city' => $lib->city,
+                'phone' => $lib->phone,
+                'contact_person' => $lib->contact_person,
+                'counts' => [
+                    'courses' => (int) ($lib->active_courses_count ?? 0),
+                    'hostel_rooms' => (int) ($lib->total_rooms_count ?? 0),
+                    'mess_menus' => (int) ($lib->active_menus_count ?? 0),
+                ],
+                'listing' => $formatted,
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Category banners retrieved successfully.',
+            'data' => $formattedBanners,
+            'banners' => $formattedBanners,
+            'pagination' => [
+                'current_page' => $banners->currentPage(),
+                'last_page' => $banners->lastPage(),
+                'total' => $banners->total(),
+            ],
+        ], 200);
+    }
+
+    /**
+     * View inner details when clicking a category banner in the app.
+     */
+    public function showBanner(int|string $id): JsonResponse
+    {
+        return $this->show($id);
+    }
+
+    /**
+     * View specific library or banner listing profile with inner details.
      */
     public function show(int|string $id): JsonResponse
     {
         $library = Library::where('status', 'active')
             ->with([
+                'categoryModel',
                 'courses' => fn ($q) => $q->where('is_active', true),
                 'hostelRooms',
                 'messMenus' => fn ($q) => $q->where('is_active', true),
@@ -247,46 +372,100 @@ class LibraryDiscoveryController extends Controller
             ])
             ->findOrFail($id);
 
-        // Fetch available seats specifically
-        $availableSeats = $library->seats()
-            ->where('status', 'available')
-            ->select('id', 'library_id', 'seat_number', 'status')
-            ->orderBy('seat_number')
-            ->get();
+        $isLibrary = ($library->category ?? 'library') === 'library';
 
-        // Also fetch all seats so user can see seat layout
-        $allSeats = $library->seats()
-            ->select('id', 'library_id', 'seat_number', 'status')
-            ->orderBy('seat_number')
-            ->get();
+        // Seat availability & membership plans are ONLY for Study Library seat booking
+        $availableSeats = collect();
+        $allSeats = collect();
+        $plans = collect();
+
+        if ($isLibrary) {
+            $availableSeats = $library->seats()
+                ->where('status', 'available')
+                ->select('id', 'library_id', 'seat_number', 'status')
+                ->orderBy('seat_number')
+                ->get();
+
+            $allSeats = $library->seats()
+                ->select('id', 'library_id', 'seat_number', 'status')
+                ->orderBy('seat_number')
+                ->get();
+
+            $plans = $library->plans()->where('is_active', true)->get();
+            if ($plans->isEmpty()) {
+                $plans = Plan::seedDefaultsForLibrary($library->id);
+            }
+        }
 
         $facilities = $library->facilities()->get();
         if ($facilities->isEmpty()) {
             $facilities = Facility::seedDefaultsForLibrary($library->id);
         }
 
-        $plans = $library->plans()->where('is_active', true)->get();
-        if ($plans->isEmpty()) {
-            $plans = Plan::seedDefaultsForLibrary($library->id);
-        }
-
         $notices = $library->notices()->where('is_active', true)->latest()->get();
         if ($notices->isEmpty()) {
-            $rules = [
+            $rules = $isLibrary ? [
                 ['title' => 'Silence Zone', 'content' => 'Please maintain complete silence in the reading hall.'],
                 ['title' => 'Personal Belongings', 'content' => 'Use assigned lockers for bags; keep your desk tidy.'],
                 ['title' => 'Mobile Phones', 'content' => 'Phones must remain on silent or vibrate mode at all times.'],
                 ['title' => 'Pass Verification', 'content' => 'Show your digital EZPoint pass or QR upon entry.'],
-            ];
+            ] : [];
         } else {
             $rules = $notices->map(fn ($n) => ['title' => $n->title, 'content' => $n->content])->values()->all();
         }
 
         $formatted = self::formatLibrary($library);
 
+        $innerDetails = [
+            'category' => $formatted['category'],
+            'category_name' => $formatted['category_name'],
+            'supports_seat_booking' => $isLibrary,
+            'requires_payment' => $isLibrary,
+            'display_type' => $isLibrary ? 'seat_booking' : 'banner',
+            'description' => $formatted['description'],
+            'contact' => [
+                'contact_person' => $library->contact_person,
+                'phone' => $library->phone,
+                'email' => $library->email,
+                'website' => $library->website,
+                'address' => $library->address,
+                'city' => $library->city,
+                'state' => $library->state,
+                'pincode' => $library->pincode,
+            ],
+            'amenities' => $formatted['amenities'],
+            'operating_hours' => $formatted['operating_hours'],
+            'photos' => [
+                'cover' => $formatted['image'],
+                'gallery' => $formatted['gallery'],
+            ],
+            'courses_offered' => $library->courses_offered ?? [],
+            'batch_timings' => $library->batch_timings ?? [],
+            'demo_class_available' => (bool) $library->demo_class_available,
+            'faculty_details' => $library->faculty_details,
+            'courses' => $library->courses,
+            'hostel_type' => $library->hostel_type,
+            'room_types' => $library->room_types ?? [],
+            'monthly_rent_starting' => $formatted['monthly_rent_starting'],
+            'security_deposit' => $formatted['security_deposit'],
+            'curfew_time' => $library->curfew_time,
+            'food_included' => (bool) $library->food_included,
+            'hostel_rooms' => $library->hostelRooms,
+            'mess_type' => $library->mess_type,
+            'meal_offerings' => $library->meal_offerings ?? [],
+            'monthly_mess_rate' => $formatted['monthly_mess_rate'],
+            'daily_diet_rate' => $formatted['daily_diet_rate'],
+            'delivery_available' => (bool) $library->delivery_available,
+            'mess_menus' => $library->messMenus,
+        ];
+
         return response()->json([
             'success' => true,
+            'supports_seat_booking' => $isLibrary,
+            'requires_payment' => $isLibrary,
+            'display_type' => $isLibrary ? 'seat_booking' : 'banner',
             'library' => $formatted,
+            'inner_details' => $innerDetails,
             'photos' => [
                 'cover' => $formatted['image'],
                 'gallery' => $formatted['gallery'],

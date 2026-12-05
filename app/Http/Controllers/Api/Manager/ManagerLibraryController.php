@@ -30,19 +30,25 @@ class ManagerLibraryController extends Controller
             ], 404);
         }
 
+        $category = $library->category ?? 'library';
+        $isLibrary = $category === 'library';
+
         // Ensure facilities are initialized
         $facilities = $library->facilities()->get();
         if ($facilities->isEmpty()) {
             $facilities = Facility::seedDefaultsForLibrary($library->id);
         }
 
-        // Ensure membership pricing plans are initialized
-        $plans = $library->plans()->orderBy('duration_days')->get();
-        if ($plans->isEmpty()) {
-            $plans = Plan::seedDefaultsForLibrary($library->id);
+        // Ensure membership pricing plans are initialized ONLY for Study Library
+        $plans = collect();
+        if ($isLibrary) {
+            $plans = $library->plans()->orderBy('duration_days')->get();
+            if ($plans->isEmpty()) {
+                $plans = Plan::seedDefaultsForLibrary($library->id);
+            }
         }
 
-        $seats = $library->seats;
+        $seats = $isLibrary ? $library->seats : collect();
         $seatStats = [
             'total_seats' => $seats->count(),
             'available_seats' => $seats->where('status', 'available')->count(),
@@ -54,24 +60,42 @@ class ManagerLibraryController extends Controller
                 : 0,
         ];
 
+        $library->loadMissing(['categoryModel', 'courses', 'hostelRooms', 'messMenus']);
+        $photos = $this->formatPhotosPayload($library);
+        $avatarUrl = $user->avatar
+            ? (str_starts_with($user->avatar, 'http') ? $user->avatar : asset('storage/'.ltrim($user->avatar, '/')))
+            : null;
+
         return response()->json([
             'success' => true,
+            'category' => $category,
+            'category_info' => $library->categoryModel,
+            'supports_seat_booking' => $isLibrary,
+            'requires_payment' => $isLibrary,
+            'display_type' => $isLibrary ? 'seat_booking' : 'banner',
             'library' => $library,
             'owner' => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
                 'phone' => $user->phone,
+                'avatar' => $user->avatar,
+                'avatar_url' => $avatarUrl,
                 'email_verified' => $user->isEmailVerified(),
             ],
             'photos' => [
-                'cover_image' => $library->image ? asset('storage/'.$library->image) : null,
+                'cover_image' => $photos['cover_image_url'],
                 'cover_path' => $library->image,
                 'gallery' => $library->gallery ?? [],
+                'gallery_urls' => $photos['gallery_urls'],
+                'total_gallery_count' => $photos['total_gallery_count'],
             ],
             'operating_hours' => $library->operating_hours ?? $this->getDefaultOperatingHours(),
             'facilities' => $facilities,
             'plans' => $plans,
+            'courses' => $library->courses,
+            'hostel_rooms' => $library->hostelRooms,
+            'mess_menus' => $library->messMenus,
             'seat_statistics' => $seatStats,
         ], 200);
     }
@@ -92,7 +116,7 @@ class ManagerLibraryController extends Controller
         }
 
         $fields = $request->validate([
-            'category' => 'nullable|string|in:library,classes,hostel,mess',
+            'category' => 'nullable|string|exists:categories,slug',
             'name' => 'sometimes|required|string|max:255',
             'address' => 'sometimes|required|string',
             'city' => 'nullable|string|max:100',
@@ -169,12 +193,10 @@ class ManagerLibraryController extends Controller
 
         // Classes attributes
         if (array_key_exists('courses_offered', $fields)) {
-            $courses = $fields['courses_offered'];
-            $library->courses_offered = is_string($courses) ? (json_decode($courses, true) ?? $courses) : $courses;
+            $library->courses_offered = $this->resolveListField($fields['courses_offered']);
         }
         if (array_key_exists('batch_timings', $fields)) {
-            $timings = $fields['batch_timings'];
-            $library->batch_timings = is_string($timings) ? (json_decode($timings, true) ?? $timings) : $timings;
+            $library->batch_timings = $this->resolveListField($fields['batch_timings']);
         }
         if (array_key_exists('demo_class_available', $fields)) {
             $library->demo_class_available = (bool) $fields['demo_class_available'];
@@ -188,8 +210,7 @@ class ManagerLibraryController extends Controller
             $library->hostel_type = $fields['hostel_type'];
         }
         if (array_key_exists('room_types', $fields)) {
-            $rooms = $fields['room_types'];
-            $library->room_types = is_string($rooms) ? (json_decode($rooms, true) ?? $rooms) : $rooms;
+            $library->room_types = $this->resolveListField($fields['room_types']);
         }
         if (array_key_exists('monthly_rent_starting', $fields)) {
             $library->monthly_rent_starting = $fields['monthly_rent_starting'];
@@ -209,8 +230,7 @@ class ManagerLibraryController extends Controller
             $library->mess_type = $fields['mess_type'];
         }
         if (array_key_exists('meal_offerings', $fields)) {
-            $meals = $fields['meal_offerings'];
-            $library->meal_offerings = is_string($meals) ? (json_decode($meals, true) ?? $meals) : $meals;
+            $library->meal_offerings = $this->resolveListField($fields['meal_offerings']);
         }
         if (array_key_exists('monthly_mess_rate', $fields)) {
             $library->monthly_mess_rate = $fields['monthly_mess_rate'];
@@ -231,27 +251,174 @@ class ManagerLibraryController extends Controller
         }
 
         if (isset($fields['amenities'])) {
-            $amenities = $fields['amenities'];
-            if (is_string($amenities)) {
-                $decoded = json_decode($amenities, true);
-                if (is_array($decoded)) {
-                    $amenities = $decoded;
-                }
-            }
-            $library->amenities = $amenities;
+            $library->amenities = $this->resolveListField($fields['amenities']);
         }
 
         $library->save();
+        $library->loadMissing(['categoryModel', 'courses', 'hostelRooms', 'messMenus']);
 
         return response()->json([
             'success' => true,
-            'message' => 'Library listing details updated successfully.',
+            'message' => 'Listing details updated successfully.',
             'library' => $library,
+            'category' => $library->category ?? 'library',
+            'supports_seat_booking' => ($library->category ?? 'library') === 'library',
+            'display_type' => ($library->category ?? 'library') === 'library' ? 'seat_booking' : 'banner',
         ], 200);
     }
 
     /**
-     * Upload & manage library listing photos (Cover Image and Gallery Photos).
+     * Get logged-in vendor's category details, items, and uploaded images.
+     */
+    public function getCategoryDetails(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+
+        if (! $library) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No listing linked to this vendor account.',
+            ], 404);
+        }
+
+        $library->load(['categoryModel', 'courses', 'hostelRooms', 'messMenus', 'facilities']);
+        $category = $library->category ?? 'library';
+        $isLibrary = $category === 'library';
+
+        return response()->json([
+            'success' => true,
+            'category' => $category,
+            'category_info' => $library->categoryModel,
+            'supports_seat_booking' => $isLibrary,
+            'requires_payment' => $isLibrary,
+            'display_type' => $isLibrary ? 'seat_booking' : 'banner',
+            'library' => $library,
+            'photos' => $this->formatPhotosPayload($library),
+            'operating_hours' => $library->operating_hours ?? $this->getDefaultOperatingHours(),
+            'facilities' => $library->facilities,
+            'courses' => $library->courses,
+            'hostel_rooms' => $library->hostelRooms,
+            'mess_menus' => $library->messMenus,
+        ], 200);
+    }
+
+    /**
+     * Enter or edit logged-in vendor's category details (and optionally upload cover/banner + multiple gallery images).
+     */
+    public function updateCategoryDetails(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+
+        if (! $library) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No listing linked to this vendor account.',
+            ], 404);
+        }
+
+        $fields = $request->validate([
+            'category' => 'nullable|string|exists:categories,slug',
+            'name' => 'sometimes|required|string|max:255',
+            'address' => 'sometimes|required|string',
+            'city' => 'nullable|string|max:100',
+            'state' => 'nullable|string|max:100',
+            'pincode' => 'nullable|string|max:20',
+            'latitude' => 'nullable|numeric',
+            'longitude' => 'nullable|numeric',
+            'phone' => 'nullable|string|max:25',
+            'email' => 'nullable|email|max:150',
+            'description' => 'nullable|string',
+            'amenities' => 'nullable',
+            'contact_person' => 'nullable|string|max:150',
+            'website' => 'nullable|string|max:255',
+            'total_seats' => 'nullable|integer|min:0',
+            'operating_hours' => 'nullable',
+            // Classes
+            'courses_offered' => 'nullable',
+            'batch_timings' => 'nullable',
+            'demo_class_available' => 'nullable|boolean',
+            'faculty_details' => 'nullable|string',
+            // Hostel
+            'hostel_type' => 'nullable|string|in:boys,girls,co_ed',
+            'room_types' => 'nullable',
+            'monthly_rent_starting' => 'nullable|numeric|min:0',
+            'security_deposit' => 'nullable|numeric|min:0',
+            'curfew_time' => 'nullable|string|max:50',
+            'food_included' => 'nullable|boolean',
+            // Mess
+            'mess_type' => 'nullable|string|in:pure_veg,veg_non_veg,jain',
+            'meal_offerings' => 'nullable',
+            'monthly_mess_rate' => 'nullable|numeric|min:0',
+            'daily_diet_rate' => 'nullable|numeric|min:0',
+            'delivery_available' => 'nullable|boolean',
+            // Photos
+            'cover_image' => 'nullable|file|image|max:10240',
+            'banner_image' => 'nullable|file|image|max:10240',
+            'cover_image_url' => 'nullable|string',
+            'banner_image_url' => 'nullable|string',
+            'gallery_photos.*' => 'nullable|file|image|max:10240',
+            'images.*' => 'nullable|file|image|max:10240',
+            'photos.*' => 'nullable|file|image|max:10240',
+            'gallery_urls' => 'nullable|array',
+            'gallery_urls.*' => 'string',
+            'image_urls' => 'nullable|array',
+            'image_urls.*' => 'string',
+            'replace_gallery' => 'nullable|boolean',
+        ]);
+
+        if (isset($fields['category'])) {
+            $library->category = $fields['category'];
+            $cat = Category::where('slug', $fields['category'])->first();
+            if ($cat) {
+                $library->category_id = $cat->id;
+            }
+        }
+
+        foreach (['name', 'address', 'city', 'state', 'pincode', 'latitude', 'longitude', 'phone', 'email', 'description', 'faculty_details', 'hostel_type', 'monthly_rent_starting', 'security_deposit', 'curfew_time', 'mess_type', 'monthly_mess_rate', 'daily_diet_rate', 'contact_person', 'website', 'total_seats'] as $scalarKey) {
+            if (array_key_exists($scalarKey, $fields)) {
+                $library->{$scalarKey} = $fields[$scalarKey];
+            }
+        }
+
+        foreach (['demo_class_available', 'food_included', 'delivery_available'] as $boolKey) {
+            if (array_key_exists($boolKey, $fields)) {
+                $library->{$boolKey} = (bool) $fields[$boolKey];
+            }
+        }
+
+        foreach (['amenities', 'courses_offered', 'batch_timings', 'room_types', 'meal_offerings'] as $listKey) {
+            if (array_key_exists($listKey, $fields)) {
+                $library->{$listKey} = $this->resolveListField($fields[$listKey]);
+            }
+        }
+
+        if (array_key_exists('operating_hours', $fields)) {
+            $op = $fields['operating_hours'];
+            $library->operating_hours = is_string($op) ? (json_decode($op, true) ?? $library->operating_hours) : $op;
+        }
+
+        $this->processUploadedImages($request, $library);
+
+        $library->save();
+        $library->load(['categoryModel', 'courses', 'hostelRooms', 'messMenus']);
+
+        $category = $library->category ?? 'library';
+        $isLibrary = $category === 'library';
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Vendor category details saved successfully.',
+            'category' => $category,
+            'supports_seat_booking' => $isLibrary,
+            'requires_payment' => $isLibrary,
+            'display_type' => $isLibrary ? 'seat_booking' : 'banner',
+            'library' => $library,
+            'photos' => $this->formatPhotosPayload($library),
+        ], 200);
+    }
+
+    /**
+     * Upload & manage listing photos (Cover / Banner Image and Multiple Gallery Photos).
      */
     public function uploadPhotos(Request $request): JsonResponse
     {
@@ -266,58 +433,132 @@ class ManagerLibraryController extends Controller
         }
 
         $request->validate([
-            'cover_image' => 'nullable|file|image|max:10240', // 10MB max
+            'cover_image' => 'nullable|file|image|max:10240',
+            'banner_image' => 'nullable|file|image|max:10240',
             'cover_image_url' => 'nullable|string',
+            'banner_image_url' => 'nullable|string',
             'gallery_photos.*' => 'nullable|file|image|max:10240',
+            'images.*' => 'nullable|file|image|max:10240',
+            'photos.*' => 'nullable|file|image|max:10240',
             'gallery_urls' => 'nullable|array',
             'gallery_urls.*' => 'string',
+            'image_urls' => 'nullable|array',
+            'image_urls.*' => 'string',
             'replace_gallery' => 'nullable|boolean',
         ]);
 
-        // 1. Handle Cover Photo
+        $this->processUploadedImages($request, $library);
+        $library->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Listing photos updated successfully.',
+            'photos' => $this->formatPhotosPayload($library),
+            'library' => $library,
+        ], 200);
+    }
+
+    /**
+     * Process cover/banner and multiple gallery image uploads or URLs onto a listing.
+     */
+    protected function processUploadedImages(Request $request, Library $library): void
+    {
+        // 1. Handle Cover / Banner Photo
         if ($request->hasFile('cover_image')) {
-            $coverPath = $request->file('cover_image')->store('libraries', 'public');
-            $library->image = $coverPath;
+            $library->image = $request->file('cover_image')->store('libraries', 'public');
+        } elseif ($request->hasFile('banner_image')) {
+            $library->image = $request->file('banner_image')->store('libraries', 'public');
         } elseif ($request->filled('cover_image_url')) {
             $library->image = $request->input('cover_image_url');
+        } elseif ($request->filled('banner_image_url')) {
+            $library->image = $request->input('banner_image_url');
         }
 
-        // 2. Handle Gallery Photos
-        $currentGallery = $library->gallery ?? [];
+        // 2. Handle Multiple Gallery Photos (gallery_photos[], images[], photos[])
+        $currentGallery = is_array($library->gallery) ? $library->gallery : [];
         if ($request->boolean('replace_gallery')) {
             $currentGallery = [];
         }
 
-        // Add uploaded photo files
-        if ($request->hasFile('gallery_photos')) {
-            foreach ($request->file('gallery_photos') as $file) {
-                $path = $file->store('libraries/gallery', 'public');
-                $currentGallery[] = $path;
+        foreach (['gallery_photos', 'images', 'photos'] as $fileKey) {
+            if ($request->hasFile($fileKey)) {
+                $files = $request->file($fileKey);
+                if (! is_array($files)) {
+                    $files = [$files];
+                }
+                foreach ($files as $file) {
+                    if ($file && $file->isValid()) {
+                        $currentGallery[] = $file->store('libraries/gallery', 'public');
+                    }
+                }
             }
         }
 
-        // Add photo URLs if passed
-        if ($request->filled('gallery_urls')) {
-            foreach ($request->input('gallery_urls') as $url) {
-                if (! in_array($url, $currentGallery, true)) {
-                    $currentGallery[] = $url;
+        foreach (['gallery_urls', 'image_urls'] as $urlKey) {
+            if ($request->filled($urlKey) && is_array($request->input($urlKey))) {
+                foreach ($request->input($urlKey) as $url) {
+                    if (is_string($url) && trim($url) !== '' && ! in_array($url, $currentGallery, true)) {
+                        $currentGallery[] = trim($url);
+                    }
                 }
             }
         }
 
         $library->gallery = array_values(array_unique($currentGallery));
-        $library->save();
+    }
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Library photos updated successfully.',
-            'photos' => [
-                'cover_image' => $library->image,
-                'gallery' => $library->gallery,
-                'total_gallery_count' => count($library->gallery),
-            ],
-            'library' => $library,
-        ], 200);
+    /**
+     * Build normalized photo URLs alongside raw paths for backward compatibility.
+     *
+     * @return array<string, mixed>
+     */
+    protected function formatPhotosPayload(Library $library): array
+    {
+        $cover = $library->image;
+        $coverUrl = null;
+        if (! empty($cover)) {
+            $coverUrl = str_starts_with($cover, 'http') ? $cover : asset('storage/'.ltrim($cover, '/'));
+        }
+
+        $gallery = is_array($library->gallery) ? $library->gallery : [];
+        $galleryUrls = array_map(function ($item) {
+            return str_starts_with((string) $item, 'http') ? $item : asset('storage/'.ltrim((string) $item, '/'));
+        }, $gallery);
+
+        return [
+            'cover_image' => $library->image,
+            'cover_image_url' => $coverUrl,
+            'gallery' => $gallery,
+            'gallery_urls' => $galleryUrls,
+            'total_gallery_count' => count($gallery),
+        ];
+    }
+
+    /**
+     * Parse array, JSON string, or comma-separated list cleanly.
+     *
+     * @return list<mixed>
+     */
+    protected function resolveListField(mixed $value): array
+    {
+        if (is_array($value)) {
+            return array_values($value);
+        }
+
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed === '') {
+                return [];
+            }
+            $decoded = json_decode($trimmed, true);
+            if (is_array($decoded)) {
+                return array_values($decoded);
+            }
+
+            return array_values(array_filter(array_map('trim', explode(',', $trimmed)), fn ($v) => $v !== ''));
+        }
+
+        return [];
     }
 
     /**
@@ -337,6 +578,7 @@ class ManagerLibraryController extends Controller
 
         $fields = $request->validate([
             'photo_path' => 'nullable|string',
+            'photo_url' => 'nullable|string',
             'remove_cover' => 'nullable|boolean',
         ]);
 
@@ -347,16 +589,22 @@ class ManagerLibraryController extends Controller
             $library->image = null;
         }
 
-        if (! empty($fields['photo_path'])) {
-            $target = $fields['photo_path'];
+        $target = $fields['photo_path'] ?? $fields['photo_url'] ?? null;
+        if (! empty($target)) {
+            // Normalize full storage URL to relative path if needed
+            $storagePrefix = asset('storage').'/';
+            $normalizedTarget = str_starts_with($target, $storagePrefix)
+                ? substr($target, strlen($storagePrefix))
+                : $target;
+
             $gallery = $library->gallery ?? [];
 
-            $newGallery = array_filter($gallery, function ($item) use ($target) {
-                return $item !== $target;
+            $newGallery = array_filter($gallery, function ($item) use ($target, $normalizedTarget) {
+                return $item !== $target && $item !== $normalizedTarget;
             });
 
-            if (Storage::disk('public')->exists($target)) {
-                Storage::disk('public')->delete($target);
+            if (Storage::disk('public')->exists($normalizedTarget)) {
+                Storage::disk('public')->delete($normalizedTarget);
             }
 
             $library->gallery = array_values($newGallery);
@@ -367,10 +615,7 @@ class ManagerLibraryController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Photo removed successfully.',
-            'photos' => [
-                'cover_image' => $library->image,
-                'gallery' => $library->gallery ?? [],
-            ],
+            'photos' => $this->formatPhotosPayload($library),
         ], 200);
     }
 
@@ -614,6 +859,21 @@ class ManagerLibraryController extends Controller
     }
 
     /**
+     * Guard ensuring category-specific modules match the vendor's registered category.
+     */
+    protected function ensureCategory(Library $library, string $expectedCategory, string $featureName): ?JsonResponse
+    {
+        if (($library->category ?? 'library') !== $expectedCategory) {
+            return response()->json([
+                'success' => false,
+                'message' => "{$featureName} is only available for {$expectedCategory} vendors.",
+            ], 403);
+        }
+
+        return null;
+    }
+
+    /**
      * Get live seat availability and detailed seat grid for manager's library.
      */
     public function getSeatAvailability(Request $request): JsonResponse
@@ -626,6 +886,10 @@ class ManagerLibraryController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if ($guard = $this->ensureCategory($library, 'library', 'Seat availability')) {
+            return $guard;
         }
 
         $seats = $library->seats()
@@ -684,6 +948,18 @@ class ManagerLibraryController extends Controller
             ], 404);
         }
 
+        if (($library->category ?? 'library') !== 'library') {
+            return response()->json([
+                'success' => true,
+                'supports_seat_booking' => false,
+                'library_id' => $library->id,
+                'library_name' => $library->name,
+                'total_plans' => 0,
+                'plans' => [],
+                'data' => [],
+            ], 200);
+        }
+
         $plans = $library->plans()->orderBy('duration_days')->get();
         if ($plans->isEmpty()) {
             $plans = Plan::seedDefaultsForLibrary($library->id);
@@ -712,6 +988,10 @@ class ManagerLibraryController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if ($guard = $this->ensureCategory($library, 'library', 'Membership plans')) {
+            return $guard;
         }
 
         $fields = $request->validate([
@@ -753,6 +1033,10 @@ class ManagerLibraryController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if ($guard = $this->ensureCategory($library, 'library', 'Membership plans')) {
+            return $guard;
         }
 
         $plan = $library->plans()->findOrFail($id);
@@ -810,6 +1094,10 @@ class ManagerLibraryController extends Controller
             ], 404);
         }
 
+        if ($guard = $this->ensureCategory($library, 'library', 'Membership plans')) {
+            return $guard;
+        }
+
         $plan = $library->plans()->findOrFail($id);
         $plan->is_active = ! $plan->is_active;
         $plan->save();
@@ -835,6 +1123,10 @@ class ManagerLibraryController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if ($guard = $this->ensureCategory($library, 'library', 'Membership plans')) {
+            return $guard;
         }
 
         $plan = $library->plans()->findOrFail($id);
@@ -872,6 +1164,9 @@ class ManagerLibraryController extends Controller
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
         }
+        if ($guard = $this->ensureCategory($library, 'classes', 'Course management')) {
+            return $guard;
+        }
 
         $validated = $request->validate([
             'title' => 'required|string|max:255',
@@ -903,6 +1198,9 @@ class ManagerLibraryController extends Controller
         $library = $request->user()->library;
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+        if ($guard = $this->ensureCategory($library, 'classes', 'Course management')) {
+            return $guard;
         }
 
         $course = $library->courses()->findOrFail($id);
@@ -939,6 +1237,9 @@ class ManagerLibraryController extends Controller
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
         }
+        if ($guard = $this->ensureCategory($library, 'classes', 'Course management')) {
+            return $guard;
+        }
 
         $course = $library->courses()->findOrFail($id);
         $course->delete();
@@ -973,6 +1274,9 @@ class ManagerLibraryController extends Controller
         $library = $request->user()->library;
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+        if ($guard = $this->ensureCategory($library, 'hostel', 'Hostel room management')) {
+            return $guard;
         }
 
         $validated = $request->validate([
@@ -1010,6 +1314,9 @@ class ManagerLibraryController extends Controller
         $library = $request->user()->library;
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+        if ($guard = $this->ensureCategory($library, 'hostel', 'Hostel room management')) {
+            return $guard;
         }
 
         $room = $library->hostelRooms()->findOrFail($id);
@@ -1050,6 +1357,9 @@ class ManagerLibraryController extends Controller
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
         }
+        if ($guard = $this->ensureCategory($library, 'hostel', 'Hostel room management')) {
+            return $guard;
+        }
 
         $room = $library->hostelRooms()->findOrFail($id);
         $room->delete();
@@ -1085,6 +1395,9 @@ class ManagerLibraryController extends Controller
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
         }
+        if ($guard = $this->ensureCategory($library, 'mess', 'Mess menu management')) {
+            return $guard;
+        }
 
         $validated = $request->validate([
             'plan_name' => 'required|string|max:255',
@@ -1117,6 +1430,9 @@ class ManagerLibraryController extends Controller
         $library = $request->user()->library;
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+        if ($guard = $this->ensureCategory($library, 'mess', 'Mess menu management')) {
+            return $guard;
         }
 
         $menu = $library->messMenus()->findOrFail($id);
@@ -1153,6 +1469,9 @@ class ManagerLibraryController extends Controller
         $library = $request->user()->library;
         if (! $library) {
             return response()->json(['success' => false, 'message' => 'No listing found.'], 404);
+        }
+        if ($guard = $this->ensureCategory($library, 'mess', 'Mess menu management')) {
+            return $guard;
         }
 
         $menu = $library->messMenus()->findOrFail($id);

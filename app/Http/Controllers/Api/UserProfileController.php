@@ -64,6 +64,10 @@ class UserProfileController extends Controller
             ->where('is_read', false)
             ->count();
 
+        $avatarUrl = $user->avatar
+            ? (str_starts_with($user->avatar, 'http') ? $user->avatar : asset('storage/'.ltrim($user->avatar, '/')))
+            : null;
+
         return response()->json([
             'success' => true,
             'user' => [
@@ -72,6 +76,7 @@ class UserProfileController extends Controller
                 'email' => $user->email,
                 'phone' => $user->phone,
                 'avatar' => $user->avatar,
+                'avatar_url' => $avatarUrl,
                 'role' => $user->role,
                 'status' => $user->status,
                 'email_verified' => $user->isEmailVerified(),
@@ -119,7 +124,8 @@ class UserProfileController extends Controller
         $fields = $request->validate([
             'name' => 'nullable|string|max:255',
             'phone' => 'nullable|string|max:20|unique:users,phone,'.$user->id,
-            'avatar' => 'nullable|string|max:500',
+            'avatar' => $request->hasFile('avatar') ? 'nullable|file|image|max:10240' : 'nullable|string|max:500',
+            'avatar_file' => 'nullable|file|image|max:10240',
         ]);
 
         if (isset($fields['name'])) {
@@ -128,15 +134,24 @@ class UserProfileController extends Controller
         if (isset($fields['phone'])) {
             $user->phone = $fields['phone'];
         }
-        if (isset($fields['avatar'])) {
+        if ($request->hasFile('avatar_file')) {
+            $user->avatar = $request->file('avatar_file')->store('avatars', 'public');
+        } elseif ($request->hasFile('avatar')) {
+            $user->avatar = $request->file('avatar')->store('avatars', 'public');
+        } elseif (isset($fields['avatar']) && is_string($fields['avatar'])) {
             $user->avatar = $fields['avatar'];
         }
 
         $user->save();
 
+        $avatarUrl = $user->avatar
+            ? (str_starts_with($user->avatar, 'http') ? $user->avatar : asset('storage/'.ltrim($user->avatar, '/')))
+            : null;
+
         return response()->json([
             'success' => true,
             'message' => 'Profile updated successfully.',
+            'avatar_url' => $avatarUrl,
             'user' => $user,
         ], 200);
     }

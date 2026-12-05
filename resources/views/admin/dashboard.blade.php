@@ -3,7 +3,8 @@
 @section('title', 'Platform Dashboard')
 
 @section('topbar_actions')
-    <a href="{{ route('admin.libraries') }}" class="btn btn-secondary btn-sm">Libraries ({{ $totalLibraries }})</a>
+    <a href="{{ route('admin.categories') }}" class="btn btn-secondary btn-sm">Categories ({{ $categories->count() }})</a>
+    <a href="{{ route('admin.libraries') }}" class="btn btn-secondary btn-sm">Listings ({{ $totalLibraries }})</a>
     <a href="{{ route('admin.users') }}" class="btn btn-secondary btn-sm">Users ({{ $totalMembers }})</a>
     <a href="{{ route('admin.payments') }}" class="btn btn-primary btn-sm">Payments & Revenue</a>
 @endsection
@@ -94,64 +95,50 @@
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
             <div style="font-size:14px; font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:8px;">
                 <span>Category Ecosystem</span>
-                <span class="badge" style="background:#f1f5f9; color:#475569; font-size:11px;">Multi-Vertical Platform</span>
+                <span class="badge" style="background:#f1f5f9; color:#475569; font-size:11px;">{{ $categories->count() }} Verticals</span>
             </div>
-            <a href="{{ route('admin.libraries') }}" style="font-size:12px; color:var(--primary); text-decoration:none; font-weight:500;">
-                Manage All Listings &rarr;
-            </a>
+            <div style="display:flex; gap:14px; align-items:center;">
+                <a href="{{ route('admin.categories') }}" style="font-size:12px; color:var(--primary); text-decoration:none; font-weight:500;">
+                    + Add / Manage Categories &rarr;
+                </a>
+                <a href="{{ route('admin.libraries') }}" style="font-size:12px; color:var(--primary); text-decoration:none; font-weight:500;">
+                    Manage All Listings &rarr;
+                </a>
+            </div>
         </div>
         <div class="grid grid-cols-4" style="gap:16px;">
-            <a href="{{ route('admin.libraries', ['category' => 'library']) }}" class="card" style="padding:14px 18px; text-decoration:none; border:1px solid #e2e8f0; transition:all 0.2s;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span style="font-size:20px;">📚</span>
-                        <div style="font-weight:600; font-size:13px; color:var(--text-primary);">Study Libraries</div>
+            @foreach($categories as $cat)
+                @php
+                    $emoji = match($cat->slug) {
+                        'classes' => '🎓',
+                        'hostel' => '🏢',
+                        'mess' => '🍽️',
+                        'library' => '📚',
+                        default => '🏷️',
+                    };
+                    $subline = match($cat->slug) {
+                        'library' => "{$totalSeats} total seats &bull; {$availableSeats} available",
+                        'classes' => "{$totalCourses} active courses &bull; Batches & demos",
+                        'hostel' => "{$totalHostelBeds} beds capacity &bull; Single & sharing",
+                        'mess' => "{$totalMessMenus} meal plans &bull; Veg & non-veg",
+                        default => ($cat->badge_text ?: 'Custom category listings'),
+                    };
+                @endphp
+                <a href="{{ route('admin.libraries', ['category' => $cat->slug]) }}" class="card" style="padding:14px 18px; text-decoration:none; border:1px solid #e2e8f0; transition:all 0.2s;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span style="font-size:20px;">{{ $emoji }}</span>
+                            <div style="font-weight:600; font-size:13px; color:var(--text-primary);">{{ $cat->name }}</div>
+                        </div>
+                        <div style="font-size:18px; font-weight:700; color:{{ $cat->color ?? 'var(--primary)' }};">
+                            {{ $cat->libraries_count ?? ($categoryBreakdown[$cat->slug] ?? 0) }}
+                        </div>
                     </div>
-                    <div style="font-size:18px; font-weight:700; color:#15803d;">{{ $categoryBreakdown['library'] ?? 0 }}</div>
-                </div>
-                <div style="font-size:11.5px; color:var(--text-muted); margin-top:8px;">
-                    {{ $totalSeats }} total seats &bull; {{ $availableSeats }} available
-                </div>
-            </a>
-
-            <a href="{{ route('admin.libraries', ['category' => 'classes']) }}" class="card" style="padding:14px 18px; text-decoration:none; border:1px solid #e2e8f0; transition:all 0.2s;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span style="font-size:20px;">🎓</span>
-                        <div style="font-weight:600; font-size:13px; color:var(--text-primary);">Coaching Classes</div>
+                    <div style="font-size:11.5px; color:var(--text-muted); margin-top:8px;">
+                        {!! $subline !!}
                     </div>
-                    <div style="font-size:18px; font-weight:700; color:#1d4ed8;">{{ $categoryBreakdown['classes'] ?? 0 }}</div>
-                </div>
-                <div style="font-size:11.5px; color:var(--text-muted); margin-top:8px;">
-                    {{ $totalCourses }} active courses &bull; Batches & demos
-                </div>
-            </a>
-
-            <a href="{{ route('admin.libraries', ['category' => 'hostel']) }}" class="card" style="padding:14px 18px; text-decoration:none; border:1px solid #e2e8f0; transition:all 0.2s;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span style="font-size:20px;">🏢</span>
-                        <div style="font-weight:600; font-size:13px; color:var(--text-primary);">Hostel & PG</div>
-                    </div>
-                    <div style="font-size:18px; font-weight:700; color:#be185d;">{{ $categoryBreakdown['hostel'] ?? 0 }}</div>
-                </div>
-                <div style="font-size:11.5px; color:var(--text-muted); margin-top:8px;">
-                    {{ $totalHostelBeds }} beds capacity &bull; Single & sharing
-                </div>
-            </a>
-
-            <a href="{{ route('admin.libraries', ['category' => 'mess']) }}" class="card" style="padding:14px 18px; text-decoration:none; border:1px solid #e2e8f0; transition:all 0.2s;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span style="font-size:20px;">🍽️</span>
-                        <div style="font-weight:600; font-size:13px; color:var(--text-primary);">Student Mess</div>
-                    </div>
-                    <div style="font-size:18px; font-weight:700; color:#c2410c;">{{ $categoryBreakdown['mess'] ?? 0 }}</div>
-                </div>
-                <div style="font-size:11.5px; color:var(--text-muted); margin-top:8px;">
-                    {{ $totalMessMenus }} meal plans &bull; Veg & non-veg
-                </div>
-            </a>
+                </a>
+            @endforeach
         </div>
     </div>
 

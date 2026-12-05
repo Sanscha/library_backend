@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 class ManagerSeatController extends Controller
 {
     /**
-     * Get Library Manager's dashboard overview and live seat statistics.
+     * Get Vendor's category-aware dashboard overview (seats for Library; banner & category metrics for others).
      */
     public function dashboard(Request $request): JsonResponse
     {
@@ -20,28 +20,79 @@ class ManagerSeatController extends Controller
         if (! $library) {
             return response()->json([
                 'success' => false,
-                'message' => 'No library linked to this manager account.',
+                'message' => 'No business listing linked to this vendor account.',
             ], 404);
         }
 
-        $seats = $library->seats;
+        $library->loadMissing(['categoryModel', 'courses', 'hostelRooms', 'messMenus', 'facilities']);
+        $category = $library->category ?? 'library';
+        $isLibrary = $category === 'library';
 
-        $stats = [
-            'total_seats' => $seats->count(),
-            'available_seats' => $seats->where('status', 'available')->count(),
-            'occupied_seats' => $seats->where('status', 'occupied')->count(),
-            'reserved_seats' => $seats->where('status', 'reserved')->count(),
-            'maintenance_seats' => $seats->where('status', 'maintenance')->count(),
-            'occupancy_percentage' => $seats->count() > 0
-                ? round((($seats->whereIn('status', ['occupied', 'reserved'])->count()) / $seats->count()) * 100, 1)
-                : 0,
-        ];
+        if ($isLibrary) {
+            $seats = $library->seats;
+            $stats = [
+                'total_seats' => $seats->count(),
+                'available_seats' => $seats->where('status', 'available')->count(),
+                'occupied_seats' => $seats->where('status', 'occupied')->count(),
+                'reserved_seats' => $seats->where('status', 'reserved')->count(),
+                'maintenance_seats' => $seats->where('status', 'maintenance')->count(),
+                'occupancy_percentage' => $seats->count() > 0
+                    ? round((($seats->whereIn('status', ['occupied', 'reserved'])->count()) / $seats->count()) * 100, 1)
+                    : 0,
+            ];
+        } else {
+            $stats = match ($category) {
+                'classes' => [
+                    'total_courses' => $library->courses->count(),
+                    'active_courses' => $library->courses->where('is_active', true)->count(),
+                    'demo_class_available' => (bool) $library->demo_class_available,
+                    'total_photos' => count(is_array($library->gallery) ? $library->gallery : []) + ($library->image ? 1 : 0),
+                    'total_facilities' => $library->facilities->count(),
+                ],
+                'hostel' => [
+                    'total_rooms' => $library->hostelRooms->count(),
+                    'total_beds' => (int) $library->hostelRooms->sum('total_beds'),
+                    'available_beds' => (int) $library->hostelRooms->sum('available_beds'),
+                    'hostel_type' => $library->hostel_type,
+                    'total_photos' => count(is_array($library->gallery) ? $library->gallery : []) + ($library->image ? 1 : 0),
+                    'total_facilities' => $library->facilities->count(),
+                ],
+                'mess' => [
+                    'total_menus' => $library->messMenus->count(),
+                    'active_menus' => $library->messMenus->where('is_active', true)->count(),
+                    'mess_type' => $library->mess_type,
+                    'delivery_available' => (bool) $library->delivery_available,
+                    'total_photos' => count(is_array($library->gallery) ? $library->gallery : []) + ($library->image ? 1 : 0),
+                    'total_facilities' => $library->facilities->count(),
+                ],
+                default => [
+                    'total_photos' => count(is_array($library->gallery) ? $library->gallery : []) + ($library->image ? 1 : 0),
+                    'total_facilities' => $library->facilities->count(),
+                ],
+            };
+        }
 
-        return response()->json([
+        return response()->json(array_merge([
             'success' => true,
             'library' => $library,
+            'business' => $library,
             'statistics' => $stats,
-        ], 200);
+        ], ManagerAuthController::buildVendorStructure($library)), 200);
+    }
+
+    /**
+     * Guard ensuring seat operations are only permitted for Study Library vendors.
+     */
+    protected function ensureLibraryVendor(mixed $library): ?JsonResponse
+    {
+        if (($library->category ?? 'library') !== 'library') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Seat management is only available for Study Library vendors. Other categories operate as banner listings.',
+            ], 403);
+        }
+
+        return null;
     }
 
     /**
@@ -63,6 +114,10 @@ class ManagerSeatController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if ($guard = $this->ensureLibraryVendor($library)) {
+            return $guard;
         }
 
         $totalSeats = (int) $fields['total_seats'];
@@ -157,6 +212,10 @@ class ManagerSeatController extends Controller
             ], 404);
         }
 
+        if ($guard = $this->ensureLibraryVendor($library)) {
+            return $guard;
+        }
+
         // Check if seat already exists in this library
         if ($library->seats()->where('seat_number', $fields['seat_number'])->exists()) {
             return response()->json([
@@ -200,6 +259,10 @@ class ManagerSeatController extends Controller
             ], 404);
         }
 
+        if ($guard = $this->ensureLibraryVendor($library)) {
+            return $guard;
+        }
+
         $seat = $library->seats()->findOrFail($id);
         $seat->status = $fields['status'];
         $seat->save();
@@ -224,6 +287,10 @@ class ManagerSeatController extends Controller
                 'success' => false,
                 'message' => 'No library linked to this manager account.',
             ], 404);
+        }
+
+        if ($guard = $this->ensureLibraryVendor($library)) {
+            return $guard;
         }
 
         $seat = $library->seats()->findOrFail($id);

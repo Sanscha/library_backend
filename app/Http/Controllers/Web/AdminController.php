@@ -20,7 +20,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class AdminController extends Controller
@@ -134,7 +137,7 @@ class AdminController extends Controller
             ->limit(6)
             ->get();
 
-        $recentLibraries = Library::with('owner')
+        $recentLibraries = Library::with(['owner', 'categoryModel'])
             ->latest()
             ->limit(6)
             ->get();
@@ -142,6 +145,11 @@ class AdminController extends Controller
         $recentUsers = User::whereIn('role', ['user', 'member'])
             ->latest()
             ->limit(6)
+            ->get();
+
+        $categories = Category::withCount('libraries')
+            ->orderBy('sort_order')
+            ->orderBy('id')
             ->get();
 
         return view('admin.dashboard', compact(
@@ -170,8 +178,139 @@ class AdminController extends Controller
             'categoryBreakdown',
             'totalCourses',
             'totalHostelBeds',
-            'totalMessMenus'
+            'totalMessMenus',
+            'categories'
         ));
+    }
+
+    /**
+     * Categories Management Module.
+     */
+    public function categories(): View
+    {
+        $categories = Category::withCount([
+            'libraries',
+            'libraries as active_libraries_count' => function ($q) {
+                $q->where('status', 'active');
+            },
+        ])->orderBy('sort_order')->orderBy('id')->get();
+
+        $metrics = [
+            'total' => $categories->count(),
+            'active' => $categories->where('is_active', true)->count(),
+            'inactive' => $categories->where('is_active', false)->count(),
+            'total_listings' => Library::count(),
+        ];
+
+        return view('admin.categories', compact('categories', 'metrics'));
+    }
+
+    /**
+     * Create a new category from Admin Panel.
+     */
+    public function storeCategory(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:100',
+            'slug' => 'nullable|string|max:100|unique:categories,slug',
+            'icon' => 'nullable|string|max:100',
+            'badge_text' => 'nullable|string|max:100',
+            'color' => 'nullable|string|max:30',
+            'description' => 'nullable|string|max:1000',
+            'sort_order' => 'nullable|integer|min:0',
+        ]);
+
+        $slug = ! empty($validated['slug'])
+            ? Str::slug($validated['slug'])
+            : Str::slug($validated['name']);
+
+        if (Category::where('slug', $slug)->exists()) {
+            $slug .= '-'.Str::lower(Str::random(4));
+        }
+
+        $category = Category::create([
+            'name' => $validated['name'],
+            'slug' => $slug,
+            'icon' => $validated['icon'] ?: 'category_rounded',
+            'badge_text' => $validated['badge_text'] ?? null,
+            'color' => $validated['color'] ?: '#FF6B00',
+            'description' => $validated['description'] ?? null,
+            'sort_order' => (int) ($validated['sort_order'] ?? ((int) Category::max('sort_order') + 1)),
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        return back()->with('success', "Category '{$category->name}' added successfully.");
+    }
+
+    /**
+     * Update an existing category from Admin Panel.
+     */
+    public function updateCategory(Request $request, int|string $id): RedirectResponse
+    {
+        $category = Category::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:100',
+            'slug' => ['nullable', 'string', 'max:100', Rule::unique('categories', 'slug')->ignore($category->id)],
+            'icon' => 'nullable|string|max:100',
+            'badge_text' => 'nullable|string|max:100',
+            'color' => 'nullable|string|max:30',
+            'description' => 'nullable|string|max:1000',
+            'sort_order' => 'nullable|integer|min:0',
+        ]);
+
+        $oldSlug = $category->slug;
+        $newSlug = ! empty($validated['slug'])
+            ? Str::slug($validated['slug'])
+            : $oldSlug;
+
+        $category->update([
+            'name' => $validated['name'],
+            'slug' => $newSlug,
+            'icon' => $validated['icon'] ?: $category->icon,
+            'badge_text' => $validated['badge_text'] ?? null,
+            'color' => $validated['color'] ?: $category->color,
+            'description' => $validated['description'] ?? null,
+            'sort_order' => (int) ($validated['sort_order'] ?? $category->sort_order),
+            'is_active' => $request->boolean('is_active'),
+        ]);
+
+        if ($newSlug !== $oldSlug) {
+            Library::where('category_id', $category->id)->update(['category' => $newSlug]);
+        }
+
+        return back()->with('success', "Category '{$category->name}' updated successfully.");
+    }
+
+    /**
+     * Toggle active status of a category.
+     */
+    public function toggleCategory(int|string $id): RedirectResponse
+    {
+        $category = Category::findOrFail($id);
+        $category->is_active = ! $category->is_active;
+        $category->save();
+
+        $state = $category->is_active ? 'activated' : 'deactivated';
+
+        return back()->with('success', "Category '{$category->name}' {$state}.");
+    }
+
+    /**
+     * Delete an unused category.
+     */
+    public function destroyCategory(int|string $id): RedirectResponse
+    {
+        $category = Category::withCount('libraries')->findOrFail($id);
+
+        if ($category->libraries_count > 0) {
+            return back()->with('error', "Cannot delete '{$category->name}' because {$category->libraries_count} listing(s) belong to it.");
+        }
+
+        $name = $category->name;
+        $category->delete();
+
+        return back()->with('success', "Category '{$name}' deleted.");
     }
 
     /**
@@ -237,9 +376,508 @@ class AdminController extends Controller
             'mess' => Library::where('category', 'mess')->count(),
         ];
 
-        $categories = Category::where('is_active', true)->orderBy('sort_order')->get();
+        $categories = Category::withCount('libraries')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
 
-        return view('admin.libraries', compact('libraries', 'metrics', 'categories'));
+        $managers = User::whereIn('role', ['manager', 'admin', 'staff'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'phone', 'role']);
+
+        $defaultRegistrationFee = (float) Setting::get('library_registration_fee', 999.00);
+
+        return view('admin.libraries', compact('libraries', 'metrics', 'categories', 'managers', 'defaultRegistrationFee'));
+    }
+
+    /**
+     * Create a new listing (Library, Classes, Hostel, Mess, or custom category) from Admin Panel.
+     */
+    public function storeLibrary(Request $request): RedirectResponse
+    {
+        $ownerMode = $request->input('owner_mode', 'existing');
+
+        $rules = [
+            'category' => 'required|string|exists:categories,slug',
+            'name' => 'required|string|max:255',
+            'address' => 'required|string',
+            'city' => 'nullable|string|max:100',
+            'state' => 'nullable|string|max:100',
+            'pincode' => 'nullable|string|max:20',
+            'latitude' => 'nullable|numeric',
+            'longitude' => 'nullable|numeric',
+            'phone' => 'nullable|string|max:25',
+            'email' => 'nullable|email|max:150',
+            'contact_person' => 'nullable|string|max:150',
+            'website' => 'nullable|string|max:255',
+            'description' => 'nullable|string',
+            'amenities' => 'nullable',
+            'image_file' => 'nullable|file|image|max:10240',
+            'image' => 'nullable|string|max:500',
+            'total_seats' => 'nullable|integer|min:0',
+            'registration_fee' => 'nullable|numeric|min:0',
+            'payment_status' => 'nullable|in:paid,unpaid',
+            'status' => 'nullable|in:active,pending_payment,suspended',
+            // Classes
+            'courses_offered' => 'nullable',
+            'batch_timings' => 'nullable',
+            'faculty_details' => 'nullable|string',
+            // Hostel
+            'hostel_type' => 'nullable|in:boys,girls,co_ed',
+            'room_types' => 'nullable',
+            'monthly_rent_starting' => 'nullable|numeric|min:0',
+            'security_deposit' => 'nullable|numeric|min:0',
+            'curfew_time' => 'nullable|string|max:50',
+            // Mess
+            'mess_type' => 'nullable|in:pure_veg,veg_non_veg,jain',
+            'meal_offerings' => 'nullable',
+            'monthly_mess_rate' => 'nullable|numeric|min:0',
+            'daily_diet_rate' => 'nullable|numeric|min:0',
+        ];
+
+        if ($ownerMode === 'new') {
+            $rules['owner_name'] = 'required|string|max:255';
+            $rules['owner_email'] = 'required|email|max:255|unique:users,email';
+            $rules['owner_phone'] = 'required|string|max:20|unique:users,phone';
+            $rules['owner_password'] = 'required|string|min:6';
+        } else {
+            $rules['user_id'] = 'required|exists:users,id';
+        }
+
+        $validated = $request->validate($rules);
+
+        $library = DB::transaction(function () use ($request, $validated, $ownerMode) {
+            if ($ownerMode === 'new') {
+                $owner = User::create([
+                    'name' => $validated['owner_name'],
+                    'email' => $validated['owner_email'],
+                    'phone' => $validated['owner_phone'],
+                    'role' => 'manager',
+                    'status' => 'active',
+                    'email_verified_at' => now(),
+                    'password' => Hash::make($validated['owner_password']),
+                ]);
+                $ownerId = $owner->id;
+            } else {
+                $ownerId = (int) $validated['user_id'];
+            }
+
+            $categoryModel = Category::where('slug', $validated['category'])->firstOrFail();
+
+            $imagePath = $validated['image'] ?? null;
+            if ($request->hasFile('image_file')) {
+                $imagePath = $request->file('image_file')->store('libraries', 'public');
+            }
+
+            $library = new Library;
+            $library->user_id = $ownerId;
+            $library->category_id = $categoryModel->id;
+            $library->category = $categoryModel->slug;
+            $library->name = $validated['name'];
+            $library->slug = Library::createUniqueSlug($validated['name']);
+            $library->image = $imagePath;
+            $library->address = $validated['address'];
+            $library->city = $validated['city'] ?? null;
+            $library->state = $validated['state'] ?? null;
+            $library->pincode = $validated['pincode'] ?? null;
+            $library->latitude = $validated['latitude'] ?? null;
+            $library->longitude = $validated['longitude'] ?? null;
+            $library->phone = $validated['phone'] ?? null;
+            $library->email = $validated['email'] ?? null;
+            $library->total_seats = (int) ($validated['total_seats'] ?? 0);
+            $library->registration_fee = (float) ($validated['registration_fee'] ?? Setting::get('library_registration_fee', 999.00));
+            $library->payment_status = $validated['payment_status'] ?? 'paid';
+            $library->status = $validated['status'] ?? 'active';
+
+            $this->applyListingDetails($library, $request, $validated);
+            $library->save();
+
+            Facility::seedDefaultsForLibrary($library->id);
+
+            return $library;
+        });
+
+        return redirect()
+            ->route('admin.libraries.show', $library->id)
+            ->with('success', "Listing '{$library->name}' created under category '{$library->category}'.");
+    }
+
+    /**
+     * Update an existing listing's category, general details, and category-specific fields.
+     */
+    public function updateLibrary(Request $request, int|string $id): RedirectResponse
+    {
+        $library = Library::findOrFail($id);
+
+        $validated = $request->validate([
+            'category' => 'required|string|exists:categories,slug',
+            'name' => 'required|string|max:255',
+            'address' => 'required|string',
+            'city' => 'nullable|string|max:100',
+            'state' => 'nullable|string|max:100',
+            'pincode' => 'nullable|string|max:20',
+            'latitude' => 'nullable|numeric',
+            'longitude' => 'nullable|numeric',
+            'phone' => 'nullable|string|max:25',
+            'email' => 'nullable|email|max:150',
+            'contact_person' => 'nullable|string|max:150',
+            'website' => 'nullable|string|max:255',
+            'description' => 'nullable|string',
+            'amenities' => 'nullable',
+            'image' => 'nullable|string|max:500',
+            'image_file' => 'nullable|file|image|max:10240',
+            'total_seats' => 'nullable|integer|min:0',
+            // Classes
+            'courses_offered' => 'nullable',
+            'batch_timings' => 'nullable',
+            'faculty_details' => 'nullable|string',
+            // Hostel
+            'hostel_type' => 'nullable|in:boys,girls,co_ed',
+            'room_types' => 'nullable',
+            'monthly_rent_starting' => 'nullable|numeric|min:0',
+            'security_deposit' => 'nullable|numeric|min:0',
+            'curfew_time' => 'nullable|string|max:50',
+            // Mess
+            'mess_type' => 'nullable|in:pure_veg,veg_non_veg,jain',
+            'meal_offerings' => 'nullable',
+            'monthly_mess_rate' => 'nullable|numeric|min:0',
+            'daily_diet_rate' => 'nullable|numeric|min:0',
+        ]);
+
+        $categoryModel = Category::where('slug', $validated['category'])->firstOrFail();
+
+        $library->category_id = $categoryModel->id;
+        $library->category = $categoryModel->slug;
+        $library->name = $validated['name'];
+        $library->address = $validated['address'];
+        $library->city = $validated['city'] ?? null;
+        $library->state = $validated['state'] ?? null;
+        $library->pincode = $validated['pincode'] ?? null;
+        $library->latitude = $validated['latitude'] ?? $library->latitude;
+        $library->longitude = $validated['longitude'] ?? $library->longitude;
+        $library->phone = $validated['phone'] ?? null;
+        $library->email = $validated['email'] ?? null;
+
+        if (array_key_exists('total_seats', $validated) && $validated['total_seats'] !== null) {
+            $library->total_seats = (int) $validated['total_seats'];
+        }
+
+        if ($request->hasFile('image_file')) {
+            $library->image = $request->file('image_file')->store('libraries', 'public');
+        } elseif (! empty($validated['image'])) {
+            $library->image = $validated['image'];
+        }
+
+        $this->applyListingDetails($library, $request, $validated);
+        $library->save();
+
+        return back()->with('success', "Listing '{$library->name}' details updated successfully.");
+    }
+
+    /**
+     * Add a course to a Classes listing from Admin Panel.
+     */
+    public function storeCourse(Request $request, int|string $id): RedirectResponse
+    {
+        $library = Library::findOrFail($id);
+
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'code' => 'nullable|string|max:50',
+            'description' => 'nullable|string',
+            'duration_months' => 'nullable|integer|min:1',
+            'fee' => 'required|numeric|min:0',
+            'discounted_fee' => 'nullable|numeric|min:0',
+            'batch_timing' => 'nullable|string|max:100',
+            'instructor_name' => 'nullable|string|max:150',
+            'max_students' => 'nullable|integer|min:1',
+            'status' => 'nullable|in:open,ongoing,closed',
+        ]);
+
+        $course = $library->courses()->create([
+            'title' => $validated['title'],
+            'code' => $validated['code'] ?? null,
+            'description' => $validated['description'] ?? null,
+            'duration_months' => (int) ($validated['duration_months'] ?? 6),
+            'fee' => $validated['fee'],
+            'discounted_fee' => $validated['discounted_fee'] ?? null,
+            'batch_timing' => $validated['batch_timing'] ?? null,
+            'instructor_name' => $validated['instructor_name'] ?? null,
+            'max_students' => $validated['max_students'] ?? null,
+            'status' => $validated['status'] ?? 'open',
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        return back()->with('success', "Course '{$course->title}' added successfully.");
+    }
+
+    /**
+     * Update an existing course from Admin Panel.
+     */
+    public function updateCourse(Request $request, int|string $libraryId, int|string $courseId): RedirectResponse
+    {
+        $library = Library::findOrFail($libraryId);
+        $course = $library->courses()->findOrFail($courseId);
+
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'code' => 'nullable|string|max:50',
+            'description' => 'nullable|string',
+            'duration_months' => 'nullable|integer|min:1',
+            'fee' => 'required|numeric|min:0',
+            'discounted_fee' => 'nullable|numeric|min:0',
+            'batch_timing' => 'nullable|string|max:100',
+            'instructor_name' => 'nullable|string|max:150',
+            'max_students' => 'nullable|integer|min:1',
+            'status' => 'nullable|in:open,ongoing,closed',
+        ]);
+
+        $course->update(array_merge($validated, [
+            'duration_months' => (int) ($validated['duration_months'] ?? $course->duration_months),
+            'is_active' => $request->boolean('is_active'),
+        ]));
+
+        return back()->with('success', "Course '{$course->title}' updated.");
+    }
+
+    /**
+     * Delete a course from Admin Panel.
+     */
+    public function destroyCourse(int|string $libraryId, int|string $courseId): RedirectResponse
+    {
+        $library = Library::findOrFail($libraryId);
+        $course = $library->courses()->findOrFail($courseId);
+        $title = $course->title;
+        $course->delete();
+
+        return back()->with('success', "Course '{$title}' deleted.");
+    }
+
+    /**
+     * Add a hostel room from Admin Panel.
+     */
+    public function storeHostelRoom(Request $request, int|string $id): RedirectResponse
+    {
+        $library = Library::findOrFail($id);
+
+        $validated = $request->validate([
+            'room_number' => 'required|string|max:50',
+            'room_type' => 'nullable|in:single,2_sharing,3_sharing,4_sharing',
+            'total_beds' => 'required|integer|min:1',
+            'available_beds' => 'required|integer|min:0',
+            'rent_per_bed' => 'required|numeric|min:0',
+            'deposit_amount' => 'nullable|numeric|min:0',
+            'amenities' => 'nullable',
+            'status' => 'nullable|in:available,full,maintenance',
+        ]);
+
+        $room = $library->hostelRooms()->create([
+            'room_number' => $validated['room_number'],
+            'room_type' => $validated['room_type'] ?? '2_sharing',
+            'total_beds' => (int) $validated['total_beds'],
+            'available_beds' => (int) $validated['available_beds'],
+            'rent_per_bed' => $validated['rent_per_bed'],
+            'deposit_amount' => $validated['deposit_amount'] ?? 0,
+            'is_ac' => $request->boolean('is_ac'),
+            'has_attached_bathroom' => $request->boolean('has_attached_bathroom'),
+            'has_balcony' => $request->boolean('has_balcony'),
+            'amenities' => $this->parseListInput($validated['amenities'] ?? null),
+            'status' => $validated['status'] ?? 'available',
+        ]);
+
+        return back()->with('success', "Hostel room '{$room->room_number}' added successfully.");
+    }
+
+    /**
+     * Update an existing hostel room from Admin Panel.
+     */
+    public function updateHostelRoom(Request $request, int|string $libraryId, int|string $roomId): RedirectResponse
+    {
+        $library = Library::findOrFail($libraryId);
+        $room = $library->hostelRooms()->findOrFail($roomId);
+
+        $validated = $request->validate([
+            'room_number' => 'required|string|max:50',
+            'room_type' => 'nullable|in:single,2_sharing,3_sharing,4_sharing',
+            'total_beds' => 'required|integer|min:1',
+            'available_beds' => 'required|integer|min:0',
+            'rent_per_bed' => 'required|numeric|min:0',
+            'deposit_amount' => 'nullable|numeric|min:0',
+            'amenities' => 'nullable',
+            'status' => 'nullable|in:available,full,maintenance',
+        ]);
+
+        $room->update([
+            'room_number' => $validated['room_number'],
+            'room_type' => $validated['room_type'] ?? $room->room_type,
+            'total_beds' => (int) $validated['total_beds'],
+            'available_beds' => (int) $validated['available_beds'],
+            'rent_per_bed' => $validated['rent_per_bed'],
+            'deposit_amount' => $validated['deposit_amount'] ?? 0,
+            'is_ac' => $request->boolean('is_ac'),
+            'has_attached_bathroom' => $request->boolean('has_attached_bathroom'),
+            'has_balcony' => $request->boolean('has_balcony'),
+            'amenities' => $this->parseListInput($validated['amenities'] ?? null),
+            'status' => $validated['status'] ?? $room->status,
+        ]);
+
+        return back()->with('success', "Hostel room '{$room->room_number}' updated.");
+    }
+
+    /**
+     * Delete a hostel room from Admin Panel.
+     */
+    public function destroyHostelRoom(int|string $libraryId, int|string $roomId): RedirectResponse
+    {
+        $library = Library::findOrFail($libraryId);
+        $room = $library->hostelRooms()->findOrFail($roomId);
+        $num = $room->room_number;
+        $room->delete();
+
+        return back()->with('success', "Hostel room '{$num}' deleted.");
+    }
+
+    /**
+     * Add a mess meal plan/menu from Admin Panel.
+     */
+    public function storeMessMenu(Request $request, int|string $id): RedirectResponse
+    {
+        $library = Library::findOrFail($id);
+
+        $validated = $request->validate([
+            'plan_name' => 'required|string|max:255',
+            'meal_type' => 'nullable|in:breakfast,lunch,dinner,lunch_and_dinner,all_three',
+            'diet_category' => 'nullable|in:pure_veg,veg_non_veg,jain',
+            'price_per_month' => 'nullable|numeric|min:0',
+            'price_per_meal' => 'nullable|numeric|min:0',
+            'menu_items' => 'nullable',
+        ]);
+
+        $menu = $library->messMenus()->create([
+            'plan_name' => $validated['plan_name'],
+            'meal_type' => $validated['meal_type'] ?? 'lunch_and_dinner',
+            'diet_category' => $validated['diet_category'] ?? 'pure_veg',
+            'price_per_month' => $validated['price_per_month'] ?? null,
+            'price_per_meal' => $validated['price_per_meal'] ?? null,
+            'menu_items' => $this->parseListInput($validated['menu_items'] ?? null),
+            'delivery_available' => $request->boolean('delivery_available'),
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        return back()->with('success', "Meal plan '{$menu->plan_name}' added successfully.");
+    }
+
+    /**
+     * Update a mess meal plan/menu from Admin Panel.
+     */
+    public function updateMessMenu(Request $request, int|string $libraryId, int|string $menuId): RedirectResponse
+    {
+        $library = Library::findOrFail($libraryId);
+        $menu = $library->messMenus()->findOrFail($menuId);
+
+        $validated = $request->validate([
+            'plan_name' => 'required|string|max:255',
+            'meal_type' => 'nullable|in:breakfast,lunch,dinner,lunch_and_dinner,all_three',
+            'diet_category' => 'nullable|in:pure_veg,veg_non_veg,jain',
+            'price_per_month' => 'nullable|numeric|min:0',
+            'price_per_meal' => 'nullable|numeric|min:0',
+            'menu_items' => 'nullable',
+        ]);
+
+        $menu->update([
+            'plan_name' => $validated['plan_name'],
+            'meal_type' => $validated['meal_type'] ?? $menu->meal_type,
+            'diet_category' => $validated['diet_category'] ?? $menu->diet_category,
+            'price_per_month' => $validated['price_per_month'] ?? null,
+            'price_per_meal' => $validated['price_per_meal'] ?? null,
+            'menu_items' => $this->parseListInput($validated['menu_items'] ?? null),
+            'delivery_available' => $request->boolean('delivery_available'),
+            'is_active' => $request->boolean('is_active'),
+        ]);
+
+        return back()->with('success', "Meal plan '{$menu->plan_name}' updated.");
+    }
+
+    /**
+     * Delete a mess meal plan/menu from Admin Panel.
+     */
+    public function destroyMessMenu(int|string $libraryId, int|string $menuId): RedirectResponse
+    {
+        $library = Library::findOrFail($libraryId);
+        $menu = $library->messMenus()->findOrFail($menuId);
+        $name = $menu->plan_name;
+        $menu->delete();
+
+        return back()->with('success', "Meal plan '{$name}' deleted.");
+    }
+
+    /**
+     * Apply general and category-specific attributes to a Library listing.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    protected function applyListingDetails(Library $library, Request $request, array $validated): void
+    {
+        $library->description = $validated['description'] ?? $library->description;
+        $library->contact_person = $validated['contact_person'] ?? null;
+        $library->website = $validated['website'] ?? null;
+        $library->is_featured = $request->boolean('is_featured');
+
+        if (array_key_exists('amenities', $validated)) {
+            $library->amenities = $this->parseListInput($validated['amenities']);
+        }
+
+        // Coaching Classes attributes
+        if (array_key_exists('courses_offered', $validated)) {
+            $library->courses_offered = $this->parseListInput($validated['courses_offered']);
+        }
+        if (array_key_exists('batch_timings', $validated)) {
+            $library->batch_timings = $this->parseListInput($validated['batch_timings']);
+        }
+        $library->demo_class_available = $request->boolean('demo_class_available');
+        $library->faculty_details = $validated['faculty_details'] ?? null;
+
+        // Hostel attributes
+        $library->hostel_type = $validated['hostel_type'] ?? null;
+        if (array_key_exists('room_types', $validated)) {
+            $library->room_types = $this->parseListInput($validated['room_types']);
+        }
+        $library->monthly_rent_starting = $validated['monthly_rent_starting'] ?? null;
+        $library->security_deposit = $validated['security_deposit'] ?? null;
+        $library->curfew_time = $validated['curfew_time'] ?? null;
+        $library->food_included = $request->boolean('food_included');
+
+        // Mess attributes
+        $library->mess_type = $validated['mess_type'] ?? null;
+        if (array_key_exists('meal_offerings', $validated)) {
+            $library->meal_offerings = $this->parseListInput($validated['meal_offerings']);
+        }
+        $library->monthly_mess_rate = $validated['monthly_mess_rate'] ?? null;
+        $library->daily_diet_rate = $validated['daily_diet_rate'] ?? null;
+        $library->delivery_available = $request->boolean('delivery_available');
+    }
+
+    /**
+     * Parse comma-separated text or JSON string into an array of trimmed values.
+     *
+     * @return list<string>
+     */
+    protected function parseListInput(mixed $value): array
+    {
+        if (is_array($value)) {
+            return array_values(array_filter(array_map('trim', $value), fn ($v) => $v !== ''));
+        }
+
+        if (! is_string($value) || trim($value) === '') {
+            return [];
+        }
+
+        $decoded = json_decode($value, true);
+        if (is_array($decoded)) {
+            return array_values(array_filter(array_map(fn ($v) => is_string($v) ? trim($v) : $v, $decoded)));
+        }
+
+        return array_values(array_filter(array_map('trim', explode(',', $value)), fn ($v) => $v !== ''));
     }
 
     /**
@@ -263,7 +901,9 @@ class AdminController extends Controller
             'maintenance' => $seats->where('status', 'maintenance')->count(),
         ];
 
-        return view('admin.library-detail', compact('library', 'seatStats'));
+        $categories = Category::orderBy('sort_order')->orderBy('id')->get();
+
+        return view('admin.library-detail', compact('library', 'seatStats', 'categories'));
     }
 
     /**

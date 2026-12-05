@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Library;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
@@ -21,6 +22,17 @@ class MembershipController extends Controller
         $targetLibId = $id ?? $request->route('id') ?? $request->route('libraryId') ?? $request->query('library_id');
 
         if ($targetLibId) {
+            $targetLib = Library::find($targetLibId);
+            if ($targetLib && ($targetLib->category ?? 'library') !== 'library') {
+                return response()->json([
+                    'success' => true,
+                    'library_id' => (int) $targetLibId,
+                    'supports_seat_booking' => false,
+                    'message' => 'Membership seat plans are only available for Study Library listings.',
+                    'data' => [],
+                ], 200);
+            }
+
             $libraryPlans = Plan::where('library_id', $targetLibId)
                 ->where('is_active', true)
                 ->orderBy('duration_days')
@@ -78,6 +90,17 @@ class MembershipController extends Controller
 
         $user = $request->user();
         $plan = Plan::findOrFail($fields['plan_id']);
+        $targetLibraryId = $fields['library_id'] ?? $plan->library_id;
+
+        if ($targetLibraryId) {
+            $targetLibrary = Library::find($targetLibraryId);
+            if ($targetLibrary && ($targetLibrary->category ?? 'library') !== 'library') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Paid membership plans and seat bookings are only available for Study Library listings.',
+                ], 422);
+            }
+        }
 
         $startDate = ! empty($fields['start_date']) ? Carbon::parse($fields['start_date']) : Carbon::today();
         // Calculate expiry date based on plan duration (e.g. 30, 90, 180, 365 days)
@@ -87,8 +110,6 @@ class MembershipController extends Controller
         Subscription::where('user_id', $user->id)
             ->where('status', 'active')
             ->update(['status' => 'expired']);
-
-        $targetLibraryId = $fields['library_id'] ?? $plan->library_id;
 
         $subscription = Subscription::create([
             'user_id' => $user->id,

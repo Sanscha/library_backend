@@ -20,7 +20,7 @@ class EnsureUserIsManager
         if (! $user || (! $user->isManager() && ! $user->isAdmin())) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Library Manager privileges required.',
+                'message' => 'Forbidden: Vendor / Business Owner privileges required.',
             ], 403);
         }
 

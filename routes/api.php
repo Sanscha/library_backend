@@ -55,6 +55,8 @@ Route::get('/facilities', [FacilityController::class, 'index']);
 Route::get('/libraries/{id}/facilities', [FacilityController::class, 'index']);
 Route::get('/libraries', [LibraryDiscoveryController::class, 'index']);
 Route::get('/libraries/{id}', [LibraryDiscoveryController::class, 'show']);
+Route::get('/banners', [LibraryDiscoveryController::class, 'banners']);
+Route::get('/banners/{id}', [LibraryDiscoveryController::class, 'showBanner']);
 
 // Smart Vacancy Alerts (seats with 5-minute fast-book countdown)
 Route::get('/smart-vacancy-alerts', [SeatAlertController::class, 'smartVacancyAlerts']);
@@ -76,14 +78,104 @@ Route::prefix('user')->group(function () {
     Route::get('/libraries', [LibraryDiscoveryController::class, 'index']);
     Route::get('/libraries/{id}', [LibraryDiscoveryController::class, 'show']);
 
-    // Category Discovery
+    // Category Discovery & Showcase Banners
     Route::get('/categories', [CategoryController::class, 'index']);
     Route::get('/categories/{slug}', [CategoryController::class, 'show']);
+    Route::get('/banners', [LibraryDiscoveryController::class, 'banners']);
+    Route::get('/banners/{id}', [LibraryDiscoveryController::class, 'showBanner']);
 });
 
 /*
 |--------------------------------------------------------------------------
-| Library Manager Endpoints (Register, OTP, QR/Razorpay Payment, Seat Management)
+| Unified Vendor Endpoints (Library, Classes, Hostel, Mess & All Categories)
+|--------------------------------------------------------------------------
+| Common registration, login, OTP, profile, photos & category-driven structure.
+*/
+Route::prefix('vendor')->group(function () {
+    // Public Category List for Vendor Registration & Auth
+    Route::get('/categories', [CategoryController::class, 'index']);
+    Route::post('/auth/register', [ManagerAuthController::class, 'register']);
+    Route::post('/auth/verify-otp', [ManagerAuthController::class, 'verifyOtp']);
+    Route::post('/auth/login', [ManagerAuthController::class, 'login']);
+
+    // Protected Vendor Controls (Internal structure adapts to registered category)
+    Route::middleware(['auth:sanctum', 'manager'])->group(function () {
+        // Common Vendor Account & Personal Profile
+        Route::get('/me', [ManagerAuthController::class, 'me']);
+        Route::get('/profile', [ManagerAuthController::class, 'profile']);
+        Route::post('/profile', [ManagerAuthController::class, 'updateProfile']);
+        Route::put('/profile', [ManagerAuthController::class, 'updateProfile']);
+        Route::patch('/profile', [ManagerAuthController::class, 'updateProfile']);
+        Route::post('/logout', [ManagerAuthController::class, 'logout']);
+
+        // Category-Aware Dashboard & Business Listing
+        Route::get('/dashboard', [ManagerSeatController::class, 'dashboard']);
+        Route::get('/business', [ManagerLibraryController::class, 'getProfile']);
+        Route::post('/business', [ManagerLibraryController::class, 'updateCategoryDetails']);
+        Route::put('/business', [ManagerLibraryController::class, 'updateCategoryDetails']);
+        Route::patch('/business', [ManagerLibraryController::class, 'updateCategoryDetails']);
+
+        // Category-Specific Details & Multiple Images
+        Route::get('/category-details', [ManagerLibraryController::class, 'getCategoryDetails']);
+        Route::post('/category-details', [ManagerLibraryController::class, 'updateCategoryDetails']);
+        Route::put('/category-details', [ManagerLibraryController::class, 'updateCategoryDetails']);
+        Route::patch('/category-details', [ManagerLibraryController::class, 'updateCategoryDetails']);
+        Route::post('/photos', [ManagerLibraryController::class, 'uploadPhotos']);
+        Route::delete('/photos', [ManagerLibraryController::class, 'deletePhoto']);
+
+        // Operating Timings & Facilities (All Categories)
+        Route::get('/timings', [ManagerLibraryController::class, 'getTimings']);
+        Route::put('/timings', [ManagerLibraryController::class, 'updateTimings']);
+        Route::get('/facilities', [ManagerLibraryController::class, 'getFacilities']);
+        Route::post('/facilities', [ManagerLibraryController::class, 'storeFacility']);
+        Route::put('/facilities/{id}', [ManagerLibraryController::class, 'updateFacility']);
+        Route::delete('/facilities/{id}', [ManagerLibraryController::class, 'destroyFacility']);
+
+        // Library-Only Modules (Seats, Membership Plans, Payments & Payouts)
+        Route::get('/seats/availability', [ManagerLibraryController::class, 'getSeatAvailability']);
+        Route::get('/seats', [ManagerSeatController::class, 'index']);
+        Route::post('/seats/setup', [ManagerSeatController::class, 'setupSeats']);
+        Route::post('/seats', [ManagerSeatController::class, 'store']);
+        Route::put('/seats/{id}/status', [ManagerSeatController::class, 'updateStatus']);
+        Route::delete('/seats/{id}', [ManagerSeatController::class, 'destroy']);
+
+        Route::get('/plans', [ManagerLibraryController::class, 'getPlans']);
+        Route::post('/plans', [ManagerLibraryController::class, 'storePlan']);
+        Route::put('/plans/{id}', [ManagerLibraryController::class, 'updatePlan']);
+        Route::patch('/plans/{id}/toggle', [ManagerLibraryController::class, 'togglePlan']);
+        Route::delete('/plans/{id}', [ManagerLibraryController::class, 'destroyPlan']);
+
+        Route::get('/payment/details', [ManagerPaymentController::class, 'getPaymentDetails']);
+        Route::post('/payment/verify', [ManagerPaymentController::class, 'verifyPayment']);
+        Route::get('/payments', [ManagerPaymentController::class, 'getLibraryPayments']);
+        Route::get('/payout-settings', [ManagerPaymentController::class, 'getPayoutSettings']);
+        Route::post('/payout-settings', [ManagerPaymentController::class, 'updatePayoutSettings']);
+        Route::put('/payout-settings', [ManagerPaymentController::class, 'updatePayoutSettings']);
+        Route::get('/payouts', [ManagerPaymentController::class, 'getPayoutHistory']);
+
+        // Coaching Classes Module (Courses)
+        Route::get('/courses', [ManagerLibraryController::class, 'getCourses']);
+        Route::post('/courses', [ManagerLibraryController::class, 'storeCourse']);
+        Route::put('/courses/{id}', [ManagerLibraryController::class, 'updateCourse']);
+        Route::delete('/courses/{id}', [ManagerLibraryController::class, 'destroyCourse']);
+
+        // Hostel & PG Module (Rooms & Beds)
+        Route::get('/hostel-rooms', [ManagerLibraryController::class, 'getHostelRooms']);
+        Route::post('/hostel-rooms', [ManagerLibraryController::class, 'storeHostelRoom']);
+        Route::put('/hostel-rooms/{id}', [ManagerLibraryController::class, 'updateHostelRoom']);
+        Route::delete('/hostel-rooms/{id}', [ManagerLibraryController::class, 'destroyHostelRoom']);
+
+        // Student Mess Module (Meal Plans & Menus)
+        Route::get('/mess-menus', [ManagerLibraryController::class, 'getMessMenus']);
+        Route::post('/mess-menus', [ManagerLibraryController::class, 'storeMessMenu']);
+        Route::put('/mess-menus/{id}', [ManagerLibraryController::class, 'updateMessMenu']);
+        Route::delete('/mess-menus/{id}', [ManagerLibraryController::class, 'destroyMessMenu']);
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Library Manager Endpoints (Legacy Alias for /api/vendor/*)
 |--------------------------------------------------------------------------
 */
 Route::prefix('manager')->group(function () {
@@ -94,18 +186,29 @@ Route::prefix('manager')->group(function () {
 
     // Manager Protected Controls
     Route::middleware(['auth:sanctum', 'manager'])->group(function () {
-        // Manager Profile & Session
+        // Manager / Category Owner Personal & Business Profile
         Route::get('/me', [ManagerAuthController::class, 'me']);
+        Route::get('/profile', [ManagerAuthController::class, 'profile']);
+        Route::post('/profile', [ManagerAuthController::class, 'updateProfile']);
+        Route::put('/profile', [ManagerAuthController::class, 'updateProfile']);
+        Route::patch('/profile', [ManagerAuthController::class, 'updateProfile']);
         Route::post('/logout', [ManagerAuthController::class, 'logout']);
 
-        // Listing Profile & Details
+        // Listing Profile & Category Details (Vendor Onboarding / Edit)
         Route::get('/library/profile', [ManagerLibraryController::class, 'getProfile']);
+        Route::post('/library/listing', [ManagerLibraryController::class, 'updateListing']);
         Route::put('/library/listing', [ManagerLibraryController::class, 'updateListing']);
         Route::put('/library/profile', [ManagerLibraryController::class, 'updateListing']);
+        Route::get('/category-details', [ManagerLibraryController::class, 'getCategoryDetails']);
+        Route::post('/category-details', [ManagerLibraryController::class, 'updateCategoryDetails']);
+        Route::put('/category-details', [ManagerLibraryController::class, 'updateCategoryDetails']);
+        Route::patch('/category-details', [ManagerLibraryController::class, 'updateCategoryDetails']);
 
-        // Listing Photos & Gallery Management
+        // Listing Photos & Multiple Gallery Images Management
         Route::post('/library/photos', [ManagerLibraryController::class, 'uploadPhotos']);
         Route::delete('/library/photos', [ManagerLibraryController::class, 'deletePhoto']);
+        Route::post('/category-details/photos', [ManagerLibraryController::class, 'uploadPhotos']);
+        Route::delete('/category-details/photos', [ManagerLibraryController::class, 'deletePhoto']);
 
         // Library Operating Hours & Shift Timings
         Route::get('/library/timings', [ManagerLibraryController::class, 'getTimings']);
@@ -171,6 +274,10 @@ Route::prefix('manager')->group(function () {
 */
 Route::prefix('admin')->middleware(['auth:sanctum', 'staff'])->group(function () {
     Route::get('/dashboard', [AdminApiController::class, 'getDashboardMetrics']);
+    Route::get('/categories', [AdminApiController::class, 'getCategories']);
+    Route::post('/categories', [AdminApiController::class, 'storeCategory']);
+    Route::put('/categories/{id}', [AdminApiController::class, 'updateCategory']);
+    Route::delete('/categories/{id}', [AdminApiController::class, 'destroyCategory']);
     Route::get('/users', [AdminApiController::class, 'getUsers']);
     Route::get('/libraries', [AdminApiController::class, 'getLibraries']);
     Route::get('/libraries/{id}', [AdminApiController::class, 'getLibrary']);
@@ -214,7 +321,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Student Profile
     Route::get('/user/profile', [UserProfileController::class, 'profile']);
+    Route::post('/user/profile', [UserProfileController::class, 'updateProfile']);
     Route::put('/user/profile', [UserProfileController::class, 'updateProfile']);
+    Route::patch('/user/profile', [UserProfileController::class, 'updateProfile']);
 
     // Seat Booking Actions
     Route::post('/bookings', [BookingController::class, 'store']);

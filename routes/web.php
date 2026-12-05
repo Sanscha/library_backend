@@ -23,13 +23,35 @@ Route::post('/logout', [AdminController::class, 'logout']);
 Route::middleware('staff')->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
 
-    // Libraries & Owners Platform Management
+    // Categories Management
+    Route::get('/categories', [AdminController::class, 'categories'])->name('categories');
+    Route::post('/categories', [AdminController::class, 'storeCategory'])->name('categories.store');
+    Route::put('/categories/{id}', [AdminController::class, 'updateCategory'])->name('categories.update');
+    Route::post('/categories/{id}/toggle', [AdminController::class, 'toggleCategory'])->name('categories.toggle');
+    Route::delete('/categories/{id}', [AdminController::class, 'destroyCategory'])->name('categories.destroy');
+
+    // Listings & Owners Platform Management (Libraries, Classes, Hostels, Mess)
     Route::get('/libraries', [AdminController::class, 'libraries'])->name('libraries');
+    Route::post('/libraries', [AdminController::class, 'storeLibrary'])->name('libraries.store');
     Route::get('/libraries/{id}', [AdminController::class, 'showLibrary'])->name('libraries.show');
+    Route::put('/libraries/{id}', [AdminController::class, 'updateLibrary'])->name('libraries.update');
     Route::get('/libraries/{id}/details-json', [AdminController::class, 'getLibraryJson'])->name('libraries.details-json');
     Route::post('/libraries/{id}/update-fee', [AdminController::class, 'updateLibraryFee'])->name('libraries.update-fee');
     Route::post('/libraries/{id}/toggle-status', [AdminController::class, 'toggleLibraryStatus'])->name('libraries.toggle-status');
     Route::post('/libraries/{id}/verify-payment', [AdminController::class, 'verifyLibraryPayment'])->name('libraries.verify-payment');
+
+    // Category-Specific Listing Items (Courses, Hostel Rooms, Mess Menus)
+    Route::post('/libraries/{id}/courses', [AdminController::class, 'storeCourse'])->name('libraries.courses.store');
+    Route::put('/libraries/{libraryId}/courses/{courseId}', [AdminController::class, 'updateCourse'])->name('libraries.courses.update');
+    Route::delete('/libraries/{libraryId}/courses/{courseId}', [AdminController::class, 'destroyCourse'])->name('libraries.courses.destroy');
+
+    Route::post('/libraries/{id}/hostel-rooms', [AdminController::class, 'storeHostelRoom'])->name('libraries.rooms.store');
+    Route::put('/libraries/{libraryId}/hostel-rooms/{roomId}', [AdminController::class, 'updateHostelRoom'])->name('libraries.rooms.update');
+    Route::delete('/libraries/{libraryId}/hostel-rooms/{roomId}', [AdminController::class, 'destroyHostelRoom'])->name('libraries.rooms.destroy');
+
+    Route::post('/libraries/{id}/mess-menus', [AdminController::class, 'storeMessMenu'])->name('libraries.menus.store');
+    Route::put('/libraries/{libraryId}/mess-menus/{menuId}', [AdminController::class, 'updateMessMenu'])->name('libraries.menus.update');
+    Route::delete('/libraries/{libraryId}/mess-menus/{menuId}', [AdminController::class, 'destroyMessMenu'])->name('libraries.menus.destroy');
 
     // User Management
     Route::get('/users', [AdminController::class, 'users'])->name('users');

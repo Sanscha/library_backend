@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Models\Library;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Services\CashfreeService;
@@ -52,6 +53,16 @@ class PaymentApiController extends Controller
         if (! $libraryId && ! empty($fields['plan_id'])) {
             $plan = Plan::find($fields['plan_id']);
             $libraryId = $plan?->library_id;
+        }
+
+        if ($libraryId) {
+            $targetLibrary = Library::find($libraryId);
+            if ($targetLibrary && ($targetLibrary->category ?? 'library') !== 'library') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Payments are only enabled for Study Library seat bookings. Other categories are free informational banner listings.',
+                ], 422);
+            }
         }
 
         $cashfreeOrder = null;

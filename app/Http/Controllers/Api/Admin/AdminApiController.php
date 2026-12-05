@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\Booking;
+use App\Models\Category;
 use App\Models\Complaint;
 use App\Models\Facility;
 use App\Models\Library;
@@ -16,6 +17,8 @@ use App\Models\User;
 use App\Models\WaitingList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class AdminApiController extends Controller
 {
@@ -73,12 +76,17 @@ class AdminApiController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('address', 'like', "%{$search}%")
                     ->orWhere('city', 'like', "%{$search}%")
+                    ->orWhere('category', 'like', "%{$search}%")
                     ->orWhereHas('owner', function ($oq) use ($search) {
                         $oq->where('name', 'like', "%{$search}%")
                             ->orWhere('email', 'like', "%{$search}%")
                             ->orWhere('phone', 'like', "%{$search}%");
                     });
             });
+        }
+
+        if ($category = $request->input('category')) {
+            $query->where('category', $category);
         }
 
         if ($paymentStatus = $request->input('payment_status')) {
@@ -127,7 +135,7 @@ class AdminApiController extends Controller
      */
     public function getLibrary(int|string $id): JsonResponse
     {
-        $library = Library::with(['owner:id,name,email,phone,status,created_at,email_verified_at'])
+        $library = Library::with(['owner:id,name,email,phone,status,created_at,email_verified_at', 'categoryModel', 'courses', 'hostelRooms', 'messMenus'])
             ->findOrFail($id);
 
         // Facilities (seed defaults if not seeded yet)
@@ -377,6 +385,126 @@ class AdminApiController extends Controller
             'success' => true,
             'message' => 'Settings updated successfully.',
             'settings' => Setting::getAll(),
+        ], 200);
+    }
+
+    /**
+     * List all categories for Admin.
+     */
+    public function getCategories(): JsonResponse
+    {
+        $categories = Category::withCount('libraries')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'categories' => $categories,
+        ], 200);
+    }
+
+    /**
+     * Create a new category via Admin API.
+     */
+    public function storeCategory(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:100',
+            'slug' => 'nullable|string|max:100|unique:categories,slug',
+            'icon' => 'nullable|string|max:100',
+            'badge_text' => 'nullable|string|max:100',
+            'color' => 'nullable|string|max:30',
+            'description' => 'nullable|string|max:1000',
+            'sort_order' => 'nullable|integer|min:0',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $slug = ! empty($validated['slug']) ? Str::slug($validated['slug']) : Str::slug($validated['name']);
+        if (Category::where('slug', $slug)->exists()) {
+            $slug .= '-'.Str::lower(Str::random(4));
+        }
+
+        $category = Category::create([
+            'name' => $validated['name'],
+            'slug' => $slug,
+            'icon' => $validated['icon'] ?? 'category_rounded',
+            'badge_text' => $validated['badge_text'] ?? null,
+            'color' => $validated['color'] ?? '#FF6B00',
+            'description' => $validated['description'] ?? null,
+            'sort_order' => (int) ($validated['sort_order'] ?? ((int) Category::max('sort_order') + 1)),
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : true,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Category created successfully.',
+            'category' => $category,
+        ], 201);
+    }
+
+    /**
+     * Update an existing category via Admin API.
+     */
+    public function updateCategory(Request $request, int|string $id): JsonResponse
+    {
+        $category = Category::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => 'sometimes|required|string|max:100',
+            'slug' => ['nullable', 'string', 'max:100', Rule::unique('categories', 'slug')->ignore($category->id)],
+            'icon' => 'nullable|string|max:100',
+            'badge_text' => 'nullable|string|max:100',
+            'color' => 'nullable|string|max:30',
+            'description' => 'nullable|string|max:1000',
+            'sort_order' => 'nullable|integer|min:0',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $oldSlug = $category->slug;
+        $newSlug = ! empty($validated['slug']) ? Str::slug($validated['slug']) : $oldSlug;
+
+        $category->update([
+            'name' => $validated['name'] ?? $category->name,
+            'slug' => $newSlug,
+            'icon' => $validated['icon'] ?? $category->icon,
+            'badge_text' => array_key_exists('badge_text', $validated) ? $validated['badge_text'] : $category->badge_text,
+            'color' => $validated['color'] ?? $category->color,
+            'description' => array_key_exists('description', $validated) ? $validated['description'] : $category->description,
+            'sort_order' => $validated['sort_order'] ?? $category->sort_order,
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $category->is_active,
+        ]);
+
+        if ($newSlug !== $oldSlug) {
+            Library::where('category_id', $category->id)->update(['category' => $newSlug]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Category updated successfully.',
+            'category' => $category,
+        ], 200);
+    }
+
+    /**
+     * Delete an unused category via Admin API.
+     */
+    public function destroyCategory(int|string $id): JsonResponse
+    {
+        $category = Category::withCount('libraries')->findOrFail($id);
+
+        if ($category->libraries_count > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot delete category with existing listings.',
+            ], 422);
+        }
+
+        $category->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Category deleted successfully.',
         ], 200);
     }
 }

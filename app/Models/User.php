@@ -147,11 +147,19 @@ class User extends Authenticatable
     }
 
     /**
-     * Check if user is a library manager/owner.
+     * Check if user is a vendor / business owner (Library, Classes, Hostel, Mess, etc.).
      */
     public function isManager(): bool
     {
-        return $this->role === 'manager';
+        return in_array($this->role, ['manager', 'vendor'], true);
+    }
+
+    /**
+     * Alias for isManager() using unified Vendor terminology.
+     */
+    public function isVendor(): bool
+    {
+        return $this->isManager();
     }
 
     /**

@@ -22,7 +22,14 @@ class BookingController extends Controller
             'booking_date' => 'required|date_format:Y-m-d',
         ]);
 
-        $seat = Seat::with('zone')->findOrFail($fields['seat_id']);
+        $seat = Seat::with(['zone', 'library'])->findOrFail($fields['seat_id']);
+
+        if ($seat->library && ($seat->library->category ?? 'library') !== 'library') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Seat booking is only available for Study Library listings. Other categories are shown as informational banners.',
+            ], 422);
+        }
 
         if ($seat->status === 'maintenance') {
             return response()->json([
