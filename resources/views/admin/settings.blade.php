@@ -72,7 +72,7 @@
                             class="form-control" style="max-width: 400px;">
                     </div>
 
-                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
+                    <div class="grid grid-cols-2" style="gap:16px;">
                         <div>
                             <label style="font-size: 13px; font-weight: 500; color: var(--text-primary); display:block; margin-bottom: 6px;">
                                 Support Email

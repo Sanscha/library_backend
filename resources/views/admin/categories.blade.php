@@ -37,12 +37,51 @@
 
     <!-- Categories Table -->
     <div class="card">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap; gap:12px;">
             <div>
                 <div class="card-title">Platform Categories ({{ $categories->count() }})</div>
                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Add or customize listing categories such as Study Library, Coaching Classes, Hostel &amp; PG, Mess &amp; Dining, or new verticals.</div>
             </div>
             <a href="{{ route('admin.libraries') }}" class="btn btn-secondary btn-sm">View All Listings &rarr;</a>
+        </div>
+
+        <div style="padding: 14px 20px; border-bottom: 1px solid var(--border-color); background: #f8fafc;">
+            @php
+                $categorySelectOptions = collect($allCategories ?? $categories)->map(fn ($c) => [
+                    'value' => $c->slug,
+                    'label' => $c->name,
+                    'search' => $c->name.' '.$c->slug,
+                ])->values()->all();
+                $catStatusOptions = [
+                    ['value' => 'active', 'label' => 'Active'],
+                    ['value' => 'inactive', 'label' => 'Inactive'],
+                ];
+            @endphp
+            <form method="GET" action="{{ route('admin.categories') }}" class="filter-bar">
+                <input type="text" name="search" class="form-control filter-field-lg" placeholder="Search categories by name, slug, badge..." value="{{ request('search') }}">
+                <div class="filter-field">
+                    @include('admin.partials.searchable-select', [
+                        'name' => 'category',
+                        'value' => request('category'),
+                        'allLabel' => 'All Categories',
+                        'searchPlaceholder' => 'Search category...',
+                        'options' => $categorySelectOptions,
+                    ])
+                </div>
+                <div class="filter-field">
+                    @include('admin.partials.searchable-select', [
+                        'name' => 'status',
+                        'value' => request('status'),
+                        'allLabel' => 'All Statuses',
+                        'searchPlaceholder' => 'Search status...',
+                        'options' => $catStatusOptions,
+                    ])
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+                @if(request()->hasAny(['search', 'category', 'status']))
+                    <a href="{{ route('admin.categories') }}" class="btn btn-secondary btn-sm" style="color:var(--text-muted);">Reset</a>
+                @endif
+            </form>
         </div>
 
         <div class="table-responsive">

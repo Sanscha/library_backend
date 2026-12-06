@@ -16,6 +16,7 @@ use App\Models\Seat;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Zone;
+use App\Services\LibraryUserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -92,7 +93,7 @@ class AdminController extends Controller
         $today = date('Y-m-d');
 
         $totalMembers = User::whereIn('role', ['user', 'member'])->count();
-        $totalManagers = User::where('role', 'manager')->count();
+        $totalManagers = User::whereIn('role', ['manager', 'vendor'])->count();
         $totalLibraries = Library::count();
         $activeLibraries = Library::where('status', 'active')->count();
         $pendingLibraries = Library::where('payment_status', 'unpaid')->count();
@@ -186,23 +187,53 @@ class AdminController extends Controller
     /**
      * Categories Management Module.
      */
-    public function categories(): View
+    public function categories(Request $request): View
     {
-        $categories = Category::withCount([
+        $allCategories = Category::withCount([
             'libraries',
             'libraries as active_libraries_count' => function ($q) {
                 $q->where('status', 'active');
             },
         ])->orderBy('sort_order')->orderBy('id')->get();
 
+        $query = Category::withCount([
+            'libraries',
+            'libraries as active_libraries_count' => function ($q) {
+                $q->where('status', 'active');
+            },
+        ])->orderBy('sort_order')->orderBy('id');
+
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('slug', 'like', "%{$search}%")
+                    ->orWhere('badge_text', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%");
+            });
+        }
+
+        if ($status = $request->input('status')) {
+            if ($status === 'active') {
+                $query->where('is_active', true);
+            } elseif ($status === 'inactive') {
+                $query->where('is_active', false);
+            }
+        }
+
+        if ($categorySlug = $request->input('category')) {
+            $query->where('slug', $categorySlug);
+        }
+
+        $categories = $query->get();
+
         $metrics = [
-            'total' => $categories->count(),
-            'active' => $categories->where('is_active', true)->count(),
-            'inactive' => $categories->where('is_active', false)->count(),
+            'total' => $allCategories->count(),
+            'active' => $allCategories->where('is_active', true)->count(),
+            'inactive' => $allCategories->where('is_active', false)->count(),
             'total_listings' => Library::count(),
         ];
 
-        return view('admin.categories', compact('categories', 'metrics'));
+        return view('admin.categories', compact('categories', 'allCategories', 'metrics'));
     }
 
     /**
@@ -381,7 +412,7 @@ class AdminController extends Controller
             ->orderBy('id')
             ->get();
 
-        $managers = User::whereIn('role', ['manager', 'admin', 'staff'])
+        $managers = User::whereIn('role', ['manager', 'vendor', 'admin', 'staff'])
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'phone', 'role']);
 
@@ -881,9 +912,9 @@ class AdminController extends Controller
     }
 
     /**
-     * Inspect full details of a library for Admin (listing, photos, timings, suvidha, seats).
+     * Inspect full details of a library for Admin (listing, photos, timings, suvidha, seats, library users).
      */
-    public function showLibrary(int|string $id): View
+    public function showLibrary(int|string $id, LibraryUserService $libraryUserService): View
     {
         $library = Library::with(['owner', 'seats', 'facilities', 'categoryModel', 'courses', 'hostelRooms', 'messMenus'])->findOrFail($id);
 
@@ -902,8 +933,10 @@ class AdminController extends Controller
         ];
 
         $categories = Category::orderBy('sort_order')->orderBy('id')->get();
+        $enrolledUsers = $libraryUserService->usersQueryForLibrary($library)->get();
+        $libraryUsers = $libraryUserService->summarizeUsersForLibrary($enrolledUsers, $library);
 
-        return view('admin.library-detail', compact('library', 'seatStats', 'categories'));
+        return view('admin.library-detail', compact('library', 'seatStats', 'categories', 'libraryUsers'));
     }
 
     /**
@@ -1012,11 +1045,44 @@ class AdminController extends Controller
     }
 
     /**
-     * User Management Module.
+     * User Management Module (with per-library & category filtering and library-specific user breakdown).
      */
-    public function users(Request $request): View
+    public function users(Request $request, LibraryUserService $libraryUserService): View
     {
+        $libraryId = $request->input('library_id');
+        $categorySlug = $request->input('category');
+        $selectedLibrary = $libraryId ? Library::find($libraryId) : null;
+
         $query = User::with(['library'])->withCount(['bookings', 'payments'])->latest();
+
+        if ($selectedLibrary) {
+            $selLibId = $selectedLibrary->id;
+            $query->where(function ($q) use ($selLibId) {
+                $q->whereHas('library', function ($lq) use ($selLibId) {
+                    $lq->where('id', $selLibId);
+                })->orWhereHas('subscriptions', function ($sq) use ($selLibId) {
+                    $sq->where('library_id', $selLibId);
+                })->orWhereHas('bookings.seat', function ($bq) use ($selLibId) {
+                    $bq->where('library_id', $selLibId);
+                })->orWhereHas('payments', function ($pq) use ($selLibId) {
+                    $pq->where('library_id', $selLibId)
+                        ->where('type', '!=', 'library_registration');
+                });
+            });
+        } elseif ($categorySlug) {
+            $query->where(function ($q) use ($categorySlug) {
+                $q->whereHas('library', function ($lq) use ($categorySlug) {
+                    $lq->where('category', $categorySlug);
+                })->orWhereHas('subscriptions.library', function ($sq) use ($categorySlug) {
+                    $sq->where('category', $categorySlug);
+                })->orWhereHas('bookings.seat.library', function ($bq) use ($categorySlug) {
+                    $bq->where('category', $categorySlug);
+                })->orWhereHas('payments.library', function ($pq) use ($categorySlug) {
+                    $pq->where('category', $categorySlug)
+                        ->where('type', '!=', 'library_registration');
+                });
+            });
+        }
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -1027,7 +1093,13 @@ class AdminController extends Controller
         }
 
         if ($role = $request->input('role')) {
-            $query->where('role', $role);
+            if (in_array($role, ['manager', 'vendor'], true)) {
+                $query->whereIn('role', ['manager', 'vendor']);
+            } elseif (in_array($role, ['member', 'user'], true)) {
+                $query->whereIn('role', ['member', 'user']);
+            } else {
+                $query->where('role', $role);
+            }
         }
 
         if ($status = $request->input('status')) {
@@ -1036,19 +1108,40 @@ class AdminController extends Controller
 
         $users = $query->paginate(15)->withQueryString();
 
+        $librariesQuery = Library::orderBy('name');
+        if ($categorySlug) {
+            $librariesQuery->where('category', $categorySlug);
+        }
+        $libraries = $librariesQuery->get(['id', 'name', 'category']);
+        $categories = Category::orderBy('sort_order')->orderBy('id')->get(['id', 'name', 'slug']);
+
+        $libraryScopedSummaries = $selectedLibrary
+            ? $libraryUserService->summarizeUsersForLibrary($users->getCollection(), $selectedLibrary)->keyBy('id')
+            : collect();
+        $membershipsByLibrary = $libraryUserService->userMembershipsByLibrary($users->getCollection());
+
         $counts = [
             'total' => User::count(),
             'members' => User::whereIn('role', ['user', 'member'])->count(),
-            'managers' => User::where('role', 'manager')->count(),
+            'managers' => User::whereIn('role', ['manager', 'vendor'])->count(),
             'staff' => User::where('role', 'staff')->count(),
             'admin' => User::where('role', 'admin')->count(),
         ];
 
-        return view('admin.users', compact('users', 'counts'));
+        return view('admin.users', compact(
+            'users',
+            'counts',
+            'libraries',
+            'categories',
+            'selectedLibrary',
+            'categorySlug',
+            'libraryScopedSummaries',
+            'membershipsByLibrary'
+        ));
     }
 
     /**
-     * Create a new user (Member, Manager, or Staff) from Admin Panel.
+     * Create a new user (Member, Vendor, or Staff) from Admin Panel.
      */
     public function storeUser(Request $request): RedirectResponse
     {
@@ -1056,15 +1149,17 @@ class AdminController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users,email',
             'phone' => 'required|string|max:20|unique:users,phone',
-            'role' => 'required|in:admin,staff,member,manager',
+            'role' => 'required|in:admin,staff,member,manager,vendor',
             'password' => 'required|string|min:6',
         ]);
+
+        $normalizedRole = $validated['role'] === 'vendor' ? 'manager' : $validated['role'];
 
         User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
             'phone' => $validated['phone'],
-            'role' => $validated['role'],
+            'role' => $normalizedRole,
             'status' => 'active',
             'password' => Hash::make($validated['password']),
         ]);

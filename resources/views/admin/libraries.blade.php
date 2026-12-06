@@ -100,21 +100,26 @@
     <!-- Filters & Search Bar -->
     <div class="card" style="margin-bottom: 20px;">
         <div class="card-body" style="padding: 14px 20px;">
-            <form action="{{ route('admin.libraries') }}" method="GET" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-                <div style="flex:1; min-width:220px;">
+            <form action="{{ route('admin.libraries') }}" method="GET" class="filter-bar">
+                <div class="filter-field-lg">
                     <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search by name, owner, city, phone...">
                 </div>
 
-                <div style="width:185px;">
-                    <select name="category" class="form-control" onchange="this.form.submit()">
-                        <option value="">Category: All</option>
-                        @foreach($categories as $cat)
-                            <option value="{{ $cat->slug }}" {{ request('category') === $cat->slug ? 'selected' : '' }}>{{ $cat->name }}</option>
-                        @endforeach
-                    </select>
+                <div class="filter-field">
+                    @include('admin.partials.searchable-select', [
+                        'name' => 'category',
+                        'value' => request('category'),
+                        'allLabel' => 'Category: All',
+                        'searchPlaceholder' => 'Search categories...',
+                        'options' => $categories->map(fn ($cat) => [
+                            'value' => $cat->slug,
+                            'label' => $cat->name,
+                            'search' => $cat->name.' '.$cat->slug,
+                        ])->values()->all(),
+                    ])
                 </div>
 
-                <div style="width:160px;">
+                <div class="filter-field">
                     <select name="status" class="form-control" onchange="this.form.submit()">
                         <option value="">Status: All</option>
                         <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Active</option>
@@ -123,7 +128,7 @@
                     </select>
                 </div>
 
-                <div style="width:160px;">
+                <div class="filter-field">
                     <select name="payment_status" class="form-control" onchange="this.form.submit()">
                         <option value="">Payment: All</option>
                         <option value="paid" {{ request('payment_status') === 'paid' ? 'selected' : '' }}>Paid</option>
@@ -150,7 +155,7 @@
                     <tr>
                         <th>Listing / Branch</th>
                         <th>Category</th>
-                        <th>Owner / Manager</th>
+                        <th>Vendor</th>
                         <th>Location</th>
                         <th>Capacity / Offerings</th>
                         <th>Registration Fee</th>
@@ -333,25 +338,25 @@
                         </div>
                     </div>
 
-                    <!-- Owner / Manager Selection -->
+                    <!-- Vendor Selection -->
                     <div style="background:#f8fafc; border:1px solid var(--border-color); border-radius:8px; padding:14px; margin-bottom:16px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                            <label style="font-size:12px; font-weight:600; color:var(--text-primary); margin:0;">Owner / Manager Account *</label>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                            <label style="font-size:12px; font-weight:600; color:var(--text-primary); margin:0;">Vendor Account *</label>
                             <div style="display:flex; gap:14px; font-size:12.5px;">
                                 <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
                                     <input type="radio" name="owner_mode" value="existing" checked onchange="toggleOwnerMode('existing')"> Existing User
                                 </label>
                                 <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
-                                    <input type="radio" name="owner_mode" value="new" onchange="toggleOwnerMode('new')"> Create New Manager
+                                    <input type="radio" name="owner_mode" value="new" onchange="toggleOwnerMode('new')"> Create New Vendor
                                 </label>
                             </div>
                         </div>
 
                         <div id="owner_existing_fields">
                             <select name="user_id" id="add_listing_user_id" class="form-control">
-                                <option value="">Select Owner / Manager...</option>
+                                <option value="">Select Vendor...</option>
                                 @foreach($managers as $mgr)
-                                    <option value="{{ $mgr->id }}">{{ $mgr->name }} ({{ $mgr->email }} - {{ $mgr->role }})</option>
+                                    <option value="{{ $mgr->id }}">{{ $mgr->name }} ({{ $mgr->email }} - {{ in_array($mgr->role, ['manager', 'vendor']) ? 'vendor' : $mgr->role }})</option>
                                 @endforeach
                             </select>
                         </div>
@@ -359,18 +364,18 @@
                         <div id="owner_new_fields" style="display:none;">
                             <div class="grid grid-cols-2">
                                 <div class="form-group">
-                                    <label>Manager Name *</label>
+                                    <label>Vendor Name *</label>
                                     <input type="text" name="owner_name" class="form-control" placeholder="Full Name">
                                 </div>
                                 <div class="form-group">
-                                    <label>Manager Phone *</label>
+                                    <label>Vendor Phone *</label>
                                     <input type="text" name="owner_phone" class="form-control" placeholder="10-digit phone">
                                 </div>
                             </div>
                             <div class="grid grid-cols-2">
                                 <div class="form-group" style="margin-bottom:0;">
-                                    <label>Manager Email *</label>
-                                    <input type="email" name="owner_email" class="form-control" placeholder="owner@example.com">
+                                    <label>Vendor Email *</label>
+                                    <input type="email" name="owner_email" class="form-control" placeholder="vendor@example.com">
                                 </div>
                                 <div class="form-group" style="margin-bottom:0;">
                                     <label>Password *</label>
@@ -416,7 +421,7 @@
                     <div class="grid grid-cols-2">
                         <div class="form-group">
                             <label>Contact Person</label>
-                            <input type="text" name="contact_person" class="form-control" placeholder="Manager / Coordinator">
+                            <input type="text" name="contact_person" class="form-control" placeholder="Vendor / Coordinator">
                         </div>
                         <div class="form-group">
                             <label>Website</label>
@@ -622,7 +627,7 @@
         let html = `
             <div style="display:flex; flex-direction:column; gap:14px;">
                 <div>
-                    <label style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:600;">Owner / Manager</label>
+                    <label style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:600;">Vendor</label>
                     ${ownerHtml}
                 </div>
                 <div>
@@ -632,7 +637,7 @@
                         ${lib.city || ''} ${lib.state || ''} ${lib.pincode || ''}
                     </div>
                 </div>
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                <div class="grid grid-cols-2" style="gap:12px;">
                     <div>
                         <label style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:600;">Coordinates</label>
                         <div style="font-size:13px; color:var(--text-primary); margin-top:2px;">

@@ -101,7 +101,7 @@
         </div>
     </div>
 
-    <div style="display:grid; grid-template-columns: 2fr 1fr; gap:24px; margin-bottom:24px;">
+    <div class="grid-sidebar-layout" style="margin-bottom:24px;">
         <!-- Left Column: Photos, Listing Info, Timings, Facilities -->
         <div style="display:flex; flex-direction:column; gap:24px;">
 
@@ -116,7 +116,7 @@
                     <div style="margin-bottom:16px;">
                         <label style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:600; display:block; margin-bottom:6px;">Cover Photo</label>
                         @if($library->image)
-                            <div style="max-width:380px; height:180px; border-radius:8px; overflow:hidden; border:1px solid var(--border-color); background:#f8fafc;">
+                            <div style="width:100%; max-width:380px; height:180px; border-radius:8px; overflow:hidden; border:1px solid var(--border-color); background:#f8fafc;">
                                 <img src="{{ str_starts_with($library->image, 'http') ? $library->image : asset('storage/' . $library->image) }}" alt="Cover Photo" style="width:100%; height:100%; object-fit:cover;">
                             </div>
                         @else
@@ -169,7 +169,7 @@
                         ];
                     @endphp
 
-                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-bottom:16px;">
+                    <div class="grid grid-cols-2" style="gap:16px; margin-bottom:16px;">
                         <div style="padding:12px; background:#f8fafc; border-radius:6px; border:1px solid var(--border-color);">
                             <div style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:600;">Daily Operating Hours</div>
                             <div style="font-size:16px; font-weight:600; color:var(--text-primary); margin-top:4px;">
@@ -192,7 +192,7 @@
                     <!-- Shifts -->
                     <div>
                         <div style="font-size:12px; font-weight:600; color:var(--text-primary); margin-bottom:8px;">Configured Shift Slots:</div>
-                        <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
+                        <div class="grid grid-cols-3" style="gap:10px;">
                             <div style="padding:10px; border-radius:6px; border:1px solid #bfdbfe; background:#eff6ff;">
                                 <div style="font-size:11px; font-weight:600; color:#1e40af;">Morning Shift</div>
                                 <div style="font-size:13px; font-weight:600; color:#1e3a8a; margin-top:2px;">
@@ -573,15 +573,86 @@
                 </div>
             </div>
 
+            <!-- Enrolled Users & Students for this Specific Library -->
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Library Users &amp; Students ({{ $libraryUsers->count() }})</div>
+                        <div style="font-size:11.5px; color:var(--text-muted);">Users enrolled, booked, or subscribed specifically at {{ $library->name }}</div>
+                    </div>
+                    <a href="{{ route('admin.users', ['library_id' => $library->id]) }}" class="btn btn-secondary btn-sm">Filter in Users &rarr;</a>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Student / User</th>
+                                <th>Seat</th>
+                                <th>Subscription / Plan</th>
+                                <th>Passes</th>
+                                <th>Paid Here</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($libraryUsers as $lu)
+                                <tr>
+                                    <td>
+                                        <div style="font-weight:600; color:var(--text-primary);">{{ $lu['name'] }}</div>
+                                        <div style="font-size:11.5px; color:var(--text-muted);">{{ $lu['email'] }}</div>
+                                        @if(!empty($lu['phone']))
+                                            <div style="font-size:11.5px; color:var(--text-muted);">{{ $lu['phone'] }}</div>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if(!empty($lu['current_seat']))
+                                            <span class="badge" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; font-family:monospace;">
+                                                {{ $lu['current_seat'] }}
+                                            </span>
+                                        @else
+                                            <span style="font-size:12px; color:var(--text-muted);">-</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if(!empty($lu['active_subscription']))
+                                            <div style="font-weight:500; color:var(--text-primary); font-size:12.5px;">
+                                                {{ $lu['active_subscription']['plan_name'] }}
+                                            </div>
+                                            <div style="font-size:11px; color:var(--text-muted);">
+                                                Ends {{ $lu['active_subscription']['end_date'] ?? '-' }}
+                                                ({{ $lu['active_subscription']['days_remaining'] }}d left)
+                                            </div>
+                                        @else
+                                            <span style="font-size:12px; color:var(--text-muted);">No plan</span>
+                                        @endif
+                                    </td>
+                                    <td style="font-size:12.5px;">{{ $lu['bookings_count'] }}</td>
+                                    <td style="font-weight:600; color:#15803d;">₹{{ number_format((float) $lu['total_paid'], 2) }}</td>
+                                    <td>
+                                        <span class="badge badge-{{ $lu['status'] ?? 'active' }}">{{ $lu['status'] ?? 'active' }}</span>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">
+                                        No students or users have booked or subscribed at this library yet.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
         </div>
 
         <!-- Right Column: Owner Profile & Listing Info -->
         <div style="display:flex; flex-direction:column; gap:24px;">
 
-            <!-- Owner / Manager Profile Card -->
+            <!-- Vendor / Business Owner Profile Card -->
             <div class="card">
                 <div class="card-header">
-                    <div class="card-title">Library Owner / Manager</div>
+                    <div class="card-title">Vendor / Business Owner</div>
                 </div>
                 <div class="card-body">
                     @if($library->owner)
@@ -591,7 +662,7 @@
                             </div>
                             <div>
                                 <div style="font-weight:600; color:var(--text-primary); font-size:15px;">{{ $library->owner->name }}</div>
-                                <div style="font-size:12px; color:var(--text-muted);">Library Owner Account</div>
+                                <div style="font-size:12px; color:var(--text-muted);">Vendor Account</div>
                             </div>
                         </div>
 

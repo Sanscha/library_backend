@@ -407,10 +407,66 @@
         .grid-cols-4 { grid-template-columns: repeat(4, 1fr); }
         .grid-cols-3 { grid-template-columns: repeat(3, 1fr); }
         .grid-cols-2 { grid-template-columns: repeat(2, 1fr); }
+        .grid-sidebar-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; }
+
+        /* Filter Bar Utilities */
+        .filter-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: flex-end;
+        }
+        .filter-field {
+            flex: 1 1 160px;
+            min-width: 140px;
+        }
+        .filter-field-lg {
+            flex: 2 1 220px;
+            min-width: 200px;
+        }
+
+        /* Mobile Menu Button & Backdrop */
+        .mobile-menu-btn {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .sidebar-close-btn {
+            display: none;
+            margin-left: auto;
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 22px;
+            line-height: 1;
+            cursor: pointer;
+            padding: 4px 6px;
+        }
+        .sidebar-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.45);
+            backdrop-filter: blur(2px);
+            z-index: 39;
+        }
+        .sidebar-backdrop.active {
+            display: block;
+        }
 
         /* Tables */
         .table-responsive {
             overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            width: 100%;
         }
 
         table {
@@ -490,10 +546,130 @@
             border-color: #ddd6fe;
         }
 
-        .badge-manager {
+        .badge-manager, .badge-vendor {
             background: var(--info-light);
             color: #0369a1;
             border-color: #bae6fd;
+        }
+
+        /* Searchable Dropdown */
+        .searchable-select {
+            position: relative;
+            width: 100%;
+        }
+
+        .searchable-select-trigger {
+            width: 100%;
+            padding: 8px 12px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-hover);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-size: 13.5px;
+            font-family: inherit;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            cursor: pointer;
+            text-align: left;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+
+        .searchable-select.open .searchable-select-trigger,
+        .searchable-select-trigger:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        .searchable-select-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .searchable-select-menu {
+            display: none;
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            right: 0;
+            min-width: 210px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-hover);
+            border-radius: var(--radius-md);
+            box-shadow: var(--shadow-lg);
+            z-index: 80;
+            overflow: hidden;
+        }
+
+        .searchable-select.open .searchable-select-menu {
+            display: block;
+        }
+
+        .searchable-select-search-wrap {
+            padding: 8px;
+            border-bottom: 1px solid var(--border-color);
+            background: #f8fafc;
+        }
+
+        .searchable-select-search {
+            width: 100%;
+            padding: 6px 10px;
+            font-size: 12.5px;
+            font-family: inherit;
+            border: 1px solid var(--border-hover);
+            border-radius: var(--radius-sm);
+            outline: none;
+            background: var(--bg-surface);
+            color: var(--text-primary);
+        }
+
+        .searchable-select-search:focus {
+            border-color: var(--primary);
+        }
+
+        .searchable-select-options {
+            max-height: 220px;
+            overflow-y: auto;
+            padding: 4px;
+        }
+
+        .searchable-select-option {
+            width: 100%;
+            padding: 7px 10px;
+            border: none;
+            background: transparent;
+            text-align: left;
+            font-size: 13px;
+            font-family: inherit;
+            color: var(--text-secondary);
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+
+        .searchable-select-option:hover {
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+        }
+
+        .searchable-select-option.selected {
+            background: var(--primary-light);
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        .searchable-select-empty {
+            padding: 10px;
+            font-size: 12px;
+            color: var(--text-muted);
+            text-align: center;
+            display: none;
         }
 
         .badge-member, .badge-user {
@@ -572,26 +748,107 @@
         @media (max-width: 1024px) {
             .grid-cols-4 { grid-template-columns: repeat(2, 1fr); }
             .grid-cols-3 { grid-template-columns: repeat(2, 1fr); }
+            .grid-sidebar-layout { grid-template-columns: 1fr; }
         }
 
         @media (max-width: 768px) {
-            .sidebar { display: none; }
+            .sidebar {
+                transform: translateX(-100%);
+                transition: transform 0.22s ease;
+                z-index: 50;
+                box-shadow: var(--shadow-lg);
+            }
+            .sidebar.open {
+                transform: translateX(0);
+            }
+            .mobile-menu-btn {
+                display: inline-flex;
+            }
+            .sidebar-close-btn {
+                display: inline-flex;
+            }
             .main-wrapper { margin-left: 0; }
+            .topbar {
+                padding: 10px 14px;
+                height: auto;
+                min-height: 56px;
+                gap: 10px;
+                flex-wrap: wrap;
+            }
+            .topbar-left {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                min-width: 0;
+                flex: 1;
+            }
+            .page-title {
+                font-size: 15px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .topbar-actions {
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .content-container {
+                padding: 16px 14px;
+            }
+            .card-header {
+                padding: 12px 14px;
+                flex-wrap: wrap;
+                gap: 10px;
+            }
+            .card-body {
+                padding: 14px;
+            }
             .grid-cols-4, .grid-cols-3, .grid-cols-2 { grid-template-columns: 1fr; }
+            .filter-field, .filter-field-lg {
+                flex: 1 1 100%;
+                min-width: 100%;
+            }
+            th, td {
+                padding: 10px 12px;
+                white-space: nowrap;
+            }
+            .modal {
+                padding: 12px;
+            }
+            .modal-content {
+                max-height: 92vh;
+                overflow-y: auto;
+            }
+            .modal-header, .modal-body, .modal-footer {
+                padding: 14px;
+            }
+            .modal-footer {
+                flex-wrap: wrap;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .badge-live .live-text {
+                display: none;
+            }
         }
     </style>
     @yield('styles')
 </head>
 <body>
 
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleMobileSidebar(false)"></div>
+
     <!-- Clean Sidebar -->
-    <aside class="sidebar">
+    <aside id="adminSidebar" class="sidebar">
         <div class="sidebar-brand">
             <div class="brand-icon">E</div>
             <div class="brand-text">
                 <h1>EZPoint</h1>
                 <span>Platform Management</span>
             </div>
+            <button type="button" class="sidebar-close-btn" onclick="toggleMobileSidebar(false)" aria-label="Close menu">&times;</button>
         </div>
 
         <nav class="sidebar-nav">
@@ -642,11 +899,16 @@
     <!-- Main Wrapper -->
     <div class="main-wrapper">
         <header class="topbar">
-            <div class="page-title">@yield('title', 'Dashboard')</div>
+            <div class="topbar-left" style="display:flex; align-items:center; gap:10px; min-width:0;">
+                <button type="button" class="mobile-menu-btn" onclick="toggleMobileSidebar(true)" aria-label="Open menu">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+                </button>
+                <div class="page-title">@yield('title', 'Dashboard')</div>
+            </div>
             <div class="topbar-actions">
                 <div class="badge-live">
                     <span class="pulse-dot"></span>
-                    Live Sync
+                    <span class="live-text">Live Sync</span>
                 </div>
                 @yield('topbar_actions')
             </div>
@@ -682,6 +944,15 @@
     </div>
 
     <script>
+        function toggleMobileSidebar(forceOpen) {
+            const sidebar = document.getElementById('adminSidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            if (!sidebar || !backdrop) return;
+            const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !sidebar.classList.contains('open');
+            sidebar.classList.toggle('open', shouldOpen);
+            backdrop.classList.toggle('active', shouldOpen);
+            document.body.style.overflow = shouldOpen ? 'hidden' : '';
+        }
         function openModal(id) {
             document.getElementById(id).classList.add('active');
         }
@@ -690,9 +961,91 @@
         }
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape') {
+                toggleMobileSidebar(false);
                 document.querySelectorAll('.modal.active').forEach(m => m.classList.remove('active'));
+                document.querySelectorAll('.searchable-select.open').forEach(s => s.classList.remove('open'));
             }
         });
+
+        // Searchable Dropdowns
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.searchable-select')) {
+                document.querySelectorAll('.searchable-select.open').forEach(s => s.classList.remove('open'));
+            }
+        });
+
+        function initSearchableSelects() {
+            document.querySelectorAll('.searchable-select').forEach(function(wrapper) {
+                if (wrapper.dataset.initialized === 'true') return;
+                wrapper.dataset.initialized = 'true';
+
+                const trigger = wrapper.querySelector('.searchable-select-trigger');
+                const searchInput = wrapper.querySelector('.searchable-select-search');
+                const hiddenInput = wrapper.querySelector('input[type="hidden"]');
+                const labelEl = wrapper.querySelector('.searchable-select-label');
+                const options = wrapper.querySelectorAll('.searchable-select-option');
+                const emptyEl = wrapper.querySelector('.searchable-select-empty');
+
+                if (!trigger || !hiddenInput) return;
+
+                trigger.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const wasOpen = wrapper.classList.contains('open');
+                    document.querySelectorAll('.searchable-select.open').forEach(s => s.classList.remove('open'));
+                    if (!wasOpen) {
+                        wrapper.classList.add('open');
+                        if (searchInput) {
+                            searchInput.value = '';
+                            filterOptions('');
+                            setTimeout(() => searchInput.focus(), 10);
+                        }
+                    }
+                });
+
+                function filterOptions(term) {
+                    const q = term.trim().toLowerCase();
+                    let visible = 0;
+                    options.forEach(function(opt) {
+                        const txt = (opt.dataset.search || opt.textContent || '').toLowerCase();
+                        const match = q === '' || txt.includes(q);
+                        opt.style.display = match ? 'flex' : 'none';
+                        if (match) visible++;
+                    });
+                    if (emptyEl) {
+                        emptyEl.style.display = visible === 0 ? 'block' : 'none';
+                    }
+                }
+
+                if (searchInput) {
+                    searchInput.addEventListener('input', function() {
+                        filterOptions(this.value);
+                    });
+                    searchInput.addEventListener('keydown', function(e) {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                        }
+                    });
+                }
+
+                options.forEach(function(opt) {
+                    opt.addEventListener('click', function() {
+                        hiddenInput.value = opt.dataset.value ?? '';
+                        if (labelEl) {
+                            labelEl.textContent = opt.dataset.label || opt.textContent.trim();
+                        }
+                        options.forEach(o => o.classList.remove('selected'));
+                        opt.classList.add('selected');
+                        wrapper.classList.remove('open');
+                        if (wrapper.dataset.autosubmit === 'true') {
+                            const form = wrapper.closest('form');
+                            if (form) form.submit();
+                        }
+                    });
+                });
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', initSearchableSelects);
     </script>
     @yield('scripts')
 </body>

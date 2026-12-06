@@ -1,4 +1,4 @@
-﻿@extends('layouts.admin')
+@extends('layouts.admin')
 
 @section('title', 'Passes & Bookings')
 
@@ -23,21 +23,21 @@
     <div class="card">
         <div class="card-header" style="flex-wrap: wrap; gap: 12px;">
             <div class="card-title">All Passes ({{ $bookings->total() }})</div>
-            <form method="GET" action="{{ route('admin.bookings') }}" style="display: flex; gap: 10px; flex-wrap: wrap;">
-                <input type="text" name="search" class="form-control" placeholder="Search by pass, student, or seat..." value="{{ request('search') }}" style="max-width: 220px;">
-                <select name="status" class="form-control" style="max-width: 130px;">
+            <form method="GET" action="{{ route('admin.bookings') }}" class="filter-bar" style="width: 100%;">
+                <input type="text" name="search" class="form-control filter-field-lg" placeholder="Search by pass, student, or seat..." value="{{ request('search') }}">
+                <select name="status" class="form-control filter-field">
                     <option value="">All Statuses</option>
                     <option value="active" {{ request('status') == 'active' ? 'selected' : '' }}>Active</option>
                     <option value="completed" {{ request('status') == 'completed' ? 'selected' : '' }}>Completed</option>
                     <option value="cancelled" {{ request('status') == 'cancelled' ? 'selected' : '' }}>Cancelled</option>
                 </select>
-                <select name="shift" class="form-control" style="max-width: 130px;">
+                <select name="shift" class="form-control filter-field">
                     <option value="">All Shifts</option>
                     <option value="morning" {{ request('shift') == 'morning' ? 'selected' : '' }}>Morning</option>
                     <option value="evening" {{ request('shift') == 'evening' ? 'selected' : '' }}>Evening</option>
                     <option value="full_day" {{ request('shift') == 'full_day' ? 'selected' : '' }}>Full Day</option>
                 </select>
-                <input type="date" name="date" class="form-control" value="{{ request('date') }}" style="max-width: 150px;">
+                <input type="date" name="date" class="form-control filter-field" value="{{ request('date') }}">
                 <button type="submit" class="btn btn-primary btn-sm">Filter</button>
                 @if(request()->hasAny(['search', 'status', 'shift', 'date']))
                     <a href="{{ route('admin.bookings') }}" class="btn btn-secondary btn-sm" style="color:var(--text-muted);">Reset</a>

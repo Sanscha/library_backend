@@ -4,11 +4,16 @@ namespace App\Http\Controllers\Api\Manager;
 
 use App\Http\Controllers\Controller;
 use App\Models\Seat;
+use App\Services\LibraryUserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ManagerSeatController extends Controller
 {
+    public function __construct(
+        protected LibraryUserService $libraryUserService
+    ) {}
+
     /**
      * Get Vendor's category-aware dashboard overview (seats for Library; banner & category metrics for others).
      */
@@ -30,6 +35,7 @@ class ManagerSeatController extends Controller
 
         if ($isLibrary) {
             $seats = $library->seats;
+            $userMetrics = $this->libraryUserService->libraryMetricsForOwner($library);
             $stats = [
                 'total_seats' => $seats->count(),
                 'available_seats' => $seats->where('status', 'available')->count(),
@@ -39,6 +45,8 @@ class ManagerSeatController extends Controller
                 'occupancy_percentage' => $seats->count() > 0
                     ? round((($seats->whereIn('status', ['occupied', 'reserved'])->count()) / $seats->count()) * 100, 1)
                     : 0,
+                'total_users' => $userMetrics['total_users'],
+                'active_subscribers' => $userMetrics['active_subscribers'],
             ];
         } else {
             $stats = match ($category) {
@@ -303,5 +311,87 @@ class ManagerSeatController extends Controller
             'success' => true,
             'message' => "Seat '{$seat->seat_number}' deleted successfully.",
         ], 200);
+    }
+
+    /**
+     * Get users/students scoped strictly to the authenticated owner's specific library.
+     */
+    public function getLibraryUsers(Request $request): JsonResponse
+    {
+        $library = $request->user()->library;
+
+        if (! $library) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No library linked to this vendor account.',
+            ], 404);
+        }
+
+        if ($guard = $this->ensureLibraryVendor($library)) {
+            return $guard;
+        }
+
+        $search = $request->input('search');
+        $filter = $request->input('filter');
+
+        $paginator = $this->libraryUserService
+            ->usersQueryForLibrary($library, is_string($search) ? $search : null, is_string($filter) ? $filter : null)
+            ->paginate(20)
+            ->withQueryString();
+
+        $summaries = $this->libraryUserService->summarizeUsersForLibrary($paginator->getCollection(), $library);
+        $metrics = $this->libraryUserService->libraryMetricsForOwner($library);
+
+        return response()->json([
+            'success' => true,
+            'library' => [
+                'id' => $library->id,
+                'name' => $library->name,
+                'category' => $library->category ?? 'library',
+            ],
+            'metrics' => $metrics,
+            'data' => $summaries->all(),
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'total' => $paginator->total(),
+            ],
+        ], 200);
+    }
+
+    /**
+     * Get detailed activity (subscriptions, bookings, payments) for a single user in this owner's library.
+     */
+    public function getLibraryUserDetail(Request $request, int|string $userId): JsonResponse
+    {
+        $library = $request->user()->library;
+
+        if (! $library) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No library linked to this vendor account.',
+            ], 404);
+        }
+
+        if ($guard = $this->ensureLibraryVendor($library)) {
+            return $guard;
+        }
+
+        $detail = $this->libraryUserService->getUserDetailForLibrary($library, $userId);
+
+        if (! $detail) {
+            return response()->json([
+                'success' => false,
+                'message' => 'User is not associated with your library.',
+            ], 404);
+        }
+
+        return response()->json(array_merge([
+            'success' => true,
+            'library' => [
+                'id' => $library->id,
+                'name' => $library->name,
+            ],
+        ], $detail), 200);
     }
 }

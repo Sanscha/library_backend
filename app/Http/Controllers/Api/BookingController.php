@@ -87,7 +87,7 @@ class BookingController extends Controller
      */
     public function myBookings(Request $request): JsonResponse
     {
-        $bookings = Booking::with(['seat.zone'])
+        $bookings = Booking::with(['seat.zone', 'seat.library:id,name,address,city'])
             ->where('user_id', $request->user()->id)
             ->orderBy('booking_date', 'desc')
             ->orderBy('id', 'desc')

@@ -57,7 +57,7 @@
         <div class="card" style="padding: 18px 20px;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                 <div>
-                    <div style="font-size:12px; font-weight:500; color:var(--text-muted);">Library Owners</div>
+                    <div style="font-size:12px; font-weight:500; color:var(--text-muted);">Vendors</div>
                     <div style="font-size:26px; font-weight:700; margin-top:4px; color:var(--text-primary);">
                         {{ $totalManagers }}
                     </div>
@@ -143,7 +143,7 @@
     </div>
 
     <!-- Main 2-Column Dashboard Grid: Payments & Libraries -->
-    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:24px; margin-bottom:24px;">
+    <div class="grid grid-cols-2" style="gap:24px; margin-bottom:24px;">
 
         <!-- Recent Payments -->
         <div class="card">

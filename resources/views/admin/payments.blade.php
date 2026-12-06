@@ -55,21 +55,21 @@
     <div class="card">
         <div class="card-header" style="flex-wrap: wrap; gap: 12px;">
             <div class="card-title">Transactions ({{ $payments->total() }})</div>
-            <form method="GET" action="{{ route('admin.payments') }}" style="display: flex; gap: 10px; flex-wrap: wrap;">
-                <input type="text" name="search" class="form-control" placeholder="Search by Txn ID, student, library..." value="{{ request('search') }}" style="max-width: 220px;">
-                <select name="type" class="form-control" style="max-width: 160px;">
+            <form method="GET" action="{{ route('admin.payments') }}" class="filter-bar" style="width: 100%;">
+                <input type="text" name="search" class="form-control filter-field-lg" placeholder="Search by Txn ID, student, library..." value="{{ request('search') }}">
+                <select name="type" class="form-control filter-field">
                     <option value="">All Types</option>
                     <option value="library_registration" {{ request('type') == 'library_registration' ? 'selected' : '' }}>Library Registration</option>
                     <option value="seat_booking" {{ request('type') == 'seat_booking' ? 'selected' : '' }}>Seat Pass</option>
                     <option value="membership_plan" {{ request('type') == 'membership_plan' ? 'selected' : '' }}>Membership Plan</option>
                 </select>
-                <select name="payment_method" class="form-control" style="max-width: 150px;">
+                <select name="payment_method" class="form-control filter-field">
                     <option value="">All Methods</option>
                     <option value="upi" {{ request('payment_method') == 'upi' ? 'selected' : '' }}>UPI QR</option>
                     <option value="online_razorpay" {{ request('payment_method') == 'online_razorpay' ? 'selected' : '' }}>Online Payment</option>
                     <option value="cash" {{ request('payment_method') == 'cash' ? 'selected' : '' }}>Cash</option>
                 </select>
-                <select name="status" class="form-control" style="max-width: 130px;">
+                <select name="status" class="form-control filter-field">
                     <option value="">All Statuses</option>
                     <option value="completed" {{ request('status') == 'completed' ? 'selected' : '' }}>Completed</option>
                     <option value="pending" {{ request('status') == 'pending' ? 'selected' : '' }}>Pending</option>

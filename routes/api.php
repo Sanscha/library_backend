@@ -139,6 +139,11 @@ Route::prefix('vendor')->group(function () {
         Route::put('/seats/{id}/status', [ManagerSeatController::class, 'updateStatus']);
         Route::delete('/seats/{id}', [ManagerSeatController::class, 'destroy']);
 
+        Route::get('/users', [ManagerSeatController::class, 'getLibraryUsers']);
+        Route::get('/users/{userId}', [ManagerSeatController::class, 'getLibraryUserDetail']);
+        Route::get('/students', [ManagerSeatController::class, 'getLibraryUsers']);
+        Route::get('/students/{userId}', [ManagerSeatController::class, 'getLibraryUserDetail']);
+
         Route::get('/plans', [ManagerLibraryController::class, 'getPlans']);
         Route::post('/plans', [ManagerLibraryController::class, 'storePlan']);
         Route::put('/plans/{id}', [ManagerLibraryController::class, 'updatePlan']);
@@ -253,6 +258,12 @@ Route::prefix('manager')->group(function () {
         Route::post('/seats', [ManagerSeatController::class, 'store']);
         Route::put('/seats/{id}/status', [ManagerSeatController::class, 'updateStatus']);
         Route::delete('/seats/{id}', [ManagerSeatController::class, 'destroy']);
+
+        // Library-Scoped Users / Students Management
+        Route::get('/users', [ManagerSeatController::class, 'getLibraryUsers']);
+        Route::get('/users/{userId}', [ManagerSeatController::class, 'getLibraryUserDetail']);
+        Route::get('/students', [ManagerSeatController::class, 'getLibraryUsers']);
+        Route::get('/students/{userId}', [ManagerSeatController::class, 'getLibraryUserDetail']);
 
         // Onboarding Fee & Library Payment Transactions
         Route::get('/payment/details', [ManagerPaymentController::class, 'getPaymentDetails']);
