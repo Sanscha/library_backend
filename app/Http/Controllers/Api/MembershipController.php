@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Library;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\Seat;
 use App\Models\Subscription;
 use App\Services\CashfreeService;
 use Carbon\Carbon;
@@ -122,6 +123,14 @@ class MembershipController extends Controller
             'status' => 'active',
             'auto_renew' => $request->boolean('auto_renew', false),
         ]);
+
+        if (! empty($fields['seat_id'])) {
+            $assignedSeat = Seat::find($fields['seat_id']);
+            if ($assignedSeat && $assignedSeat->status !== 'maintenance') {
+                $assignedSeat->status = 'occupied';
+                $assignedSeat->save();
+            }
+        }
 
         // Reuse verified Cashfree payment record if already completed via /payments/cashfree/verify
         $paymentMethod = $fields['payment_method'] ?? 'upi';

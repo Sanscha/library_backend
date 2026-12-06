@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Library;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\Seat;
 use App\Services\CashfreeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -130,10 +131,13 @@ class PaymentApiController extends Controller
         }
         $payment->save();
 
-        // If payment is completed and linked to a library, automatically transfer pass earnings to library owner
+        // If payment is completed and linked to a library, mark seat occupied and transfer pass earnings
         $payout = null;
-        if ($status === 'completed' && $payment->library_id) {
-            $payout = $this->cashfreeService->transferPassPaymentToLibrary($payment);
+        if ($status === 'completed') {
+            $this->markSeatOccupiedForPayment($payment);
+            if ($payment->library_id) {
+                $payout = $this->cashfreeService->transferPassPaymentToLibrary($payment);
+            }
         }
 
         return response()->json([
@@ -200,6 +204,8 @@ class PaymentApiController extends Controller
         $payment->cashfree_payment_id = $fields['payment_id'] ?? $orderId;
         $payment->save();
 
+        $this->markSeatOccupiedForPayment($payment);
+
         // Auto-transfer pass payment to the respective library owner
         $payout = null;
         if ($payment->library_id) {
@@ -239,10 +245,29 @@ class PaymentApiController extends Controller
                 $payment->status = 'completed';
                 $payment->save();
 
+                $this->markSeatOccupiedForPayment($payment);
                 $this->cashfreeService->transferPassPaymentToLibrary($payment);
             }
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Once payment completes for a seat booking, mark the seat as occupied for that library.
+     */
+    private function markSeatOccupiedForPayment(Payment $payment): void
+    {
+        if (! $payment->booking_id) {
+            return;
+        }
+
+        $booking = Booking::with('seat')->find($payment->booking_id);
+        $seat = $booking?->seat;
+
+        if ($seat && $seat->status !== 'maintenance') {
+            $seat->status = 'occupied';
+            $seat->save();
+        }
     }
 }
