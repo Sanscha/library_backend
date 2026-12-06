@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\ComplaintController;
+use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\FacilityController;
 use App\Http\Controllers\Api\Manager\ManagerAuthController;
 use App\Http\Controllers\Api\Manager\ManagerLibraryController;
@@ -42,6 +43,9 @@ Route::get('/seats/smart-grid', [SeatController::class, 'getSmartGrid']);
 // Membership Plans (1M, 3M, 6M, 1Y or library custom)
 Route::get('/plans', [MembershipController::class, 'index']);
 Route::get('/libraries/{id}/plans', [MembershipController::class, 'index']);
+
+// Public / Authenticated Contact Us submission (stored for Admin)
+Route::post('/contact-us', [ContactController::class, 'store']);
 
 // Cashfree Webhook callback (public)
 Route::post('/payments/cashfree/webhook', [PaymentApiController::class, 'cashfreeWebhook']);
@@ -130,6 +134,12 @@ Route::prefix('vendor')->group(function () {
         Route::post('/facilities', [ManagerLibraryController::class, 'storeFacility']);
         Route::put('/facilities/{id}', [ManagerLibraryController::class, 'updateFacility']);
         Route::delete('/facilities/{id}', [ManagerLibraryController::class, 'destroyFacility']);
+
+        // Library-Scoped Student Complaints (for this vendor's listing only)
+        Route::get('/complaints', [ComplaintController::class, 'ownerIndex']);
+        Route::put('/complaints/{id}', [ComplaintController::class, 'ownerResolve']);
+        Route::post('/complaints/{id}', [ComplaintController::class, 'ownerResolve']);
+        Route::patch('/complaints/{id}', [ComplaintController::class, 'ownerResolve']);
 
         // Library-Only Modules (Seats, Membership Plans, Payments & Payouts)
         Route::get('/seats/availability', [ManagerLibraryController::class, 'getSeatAvailability']);
@@ -275,6 +285,12 @@ Route::prefix('manager')->group(function () {
         Route::post('/payout-settings', [ManagerPaymentController::class, 'updatePayoutSettings']);
         Route::put('/payout-settings', [ManagerPaymentController::class, 'updatePayoutSettings']);
         Route::get('/payouts', [ManagerPaymentController::class, 'getPayoutHistory']);
+
+        // Library-Scoped Student Complaints
+        Route::get('/complaints', [ComplaintController::class, 'ownerIndex']);
+        Route::put('/complaints/{id}', [ComplaintController::class, 'ownerResolve']);
+        Route::post('/complaints/{id}', [ComplaintController::class, 'ownerResolve']);
+        Route::patch('/complaints/{id}', [ComplaintController::class, 'ownerResolve']);
     });
 });
 
@@ -367,6 +383,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Complaints / Feedback
     Route::post('/complaints', [ComplaintController::class, 'store']);
     Route::get('/my-complaints', [ComplaintController::class, 'myComplaints']);
+    Route::get('/my-contact-messages', [ContactController::class, 'myMessages']);
 
     // In-app Notifications (Auto Fee Reminders, Seat Alerts, etc.)
     Route::get('/notifications', [NotificationController::class, 'index']);

@@ -152,7 +152,9 @@ class UserProfileController extends Controller
             'success' => true,
             'message' => 'Profile updated successfully.',
             'avatar_url' => $avatarUrl,
-            'user' => $user,
+            'user' => array_merge($user->toArray(), [
+                'avatar_url' => $avatarUrl,
+            ]),
         ], 200);
     }
 }

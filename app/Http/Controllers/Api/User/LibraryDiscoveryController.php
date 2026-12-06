@@ -216,13 +216,17 @@ class LibraryDiscoveryController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('address', 'like', "%{$search}%")
                     ->orWhere('city', 'like', "%{$search}%")
+                    ->orWhere('pincode', 'like', "%{$search}%")
                     ->orWhere('description', 'like', "%{$search}%");
             });
         }
 
-        // Filter by city if specified
+        // Filter by city or pincode if specified
         if ($city = $request->input('city')) {
             $query->where('city', 'like', "%{$city}%");
+        }
+        if ($pincode = $request->input('pincode')) {
+            $query->where('pincode', 'like', "%{$pincode}%");
         }
 
         // Apply distance filter if coordinates provided
@@ -280,6 +284,9 @@ class LibraryDiscoveryController extends Controller
         if ($city = $request->input('city')) {
             $query->where('city', 'like', "%{$city}%");
         }
+        if ($pincode = $request->input('pincode')) {
+            $query->where('pincode', 'like', "%{$pincode}%");
+        }
 
         if ($request->boolean('featured')) {
             $query->where('is_featured', true);
@@ -290,6 +297,7 @@ class LibraryDiscoveryController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('address', 'like', "%{$search}%")
                     ->orWhere('city', 'like', "%{$search}%")
+                    ->orWhere('pincode', 'like', "%{$search}%")
                     ->orWhere('description', 'like', "%{$search}%");
             });
         }
@@ -317,6 +325,7 @@ class LibraryDiscoveryController extends Controller
                 'display_type' => $cat === 'library' ? 'seat_booking' : 'banner',
                 'inner_details_endpoint' => "/api/user/banners/{$lib->id}",
                 'city' => $lib->city,
+                'pincode' => $lib->pincode,
                 'phone' => $lib->phone,
                 'contact_person' => $lib->contact_person,
                 'counts' => [

@@ -77,6 +77,10 @@ Route::middleware('staff')->prefix('admin')->name('admin.')->group(function () {
     // Platform Settings (One-Time Library Registration Fee, etc.)
     Route::get('/settings', [AdminController::class, 'settings'])->name('settings');
     Route::post('/settings', [AdminController::class, 'updateSettings'])->name('settings.update');
+
+    // Contact Us Inquiries
+    Route::get('/contacts', [AdminController::class, 'contacts'])->name('contacts');
+    Route::post('/contacts/{id}/update', [AdminController::class, 'updateContact'])->name('contacts.update');
 });
 
 // Hosting migration helper (convenient for shared hosting like InfinityFree with no SSH access)

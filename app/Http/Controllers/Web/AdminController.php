@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Category;
+use App\Models\ContactMessage;
 use App\Models\Course;
 use App\Models\Facility;
 use App\Models\HostelRoom;
@@ -1519,5 +1520,61 @@ class AdminController extends Controller
         }
 
         return back()->with('success', 'Settings updated successfully. New library registrations will be charged ₹'.number_format((float) $fields['library_registration_fee'], 2).'.');
+    }
+
+    /**
+     * Admin view for Contact Us inquiries submitted from app / web.
+     */
+    public function contacts(Request $request): View
+    {
+        $status = $request->input('status', 'all');
+        $search = trim((string) $request->input('search', ''));
+
+        $query = ContactMessage::with('user:id,name,email,role')->latest();
+
+        if ($status !== 'all' && in_array($status, ['new', 'in_progress', 'resolved'], true)) {
+            $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->orWhere('category', 'like', "%{$search}%")
+                    ->orWhere('library_name', 'like', "%{$search}%")
+                    ->orWhere('message', 'like', "%{$search}%");
+            });
+        }
+
+        $contacts = $query->paginate(20)->withQueryString();
+
+        $counts = [
+            'total' => ContactMessage::count(),
+            'new' => ContactMessage::where('status', 'new')->count(),
+            'in_progress' => ContactMessage::where('status', 'in_progress')->count(),
+            'resolved' => ContactMessage::where('status', 'resolved')->count(),
+        ];
+
+        return view('admin.contacts', compact('contacts', 'counts', 'status', 'search'));
+    }
+
+    /**
+     * Admin updates status & internal note on a Contact Us inquiry.
+     */
+    public function updateContact(Request $request, int|string $id): RedirectResponse
+    {
+        $fields = $request->validate([
+            'status' => 'required|in:new,in_progress,resolved',
+            'admin_note' => 'nullable|string|max:2000',
+        ]);
+
+        $contact = ContactMessage::findOrFail($id);
+        $contact->status = $fields['status'];
+        if (array_key_exists('admin_note', $fields)) {
+            $contact->admin_note = $fields['admin_note'];
+        }
+        $contact->save();
+
+        return back()->with('success', "Contact inquiry #{$contact->id} updated to ".ucfirst(str_replace('_', ' ', $contact->status)).'.');
     }
 }

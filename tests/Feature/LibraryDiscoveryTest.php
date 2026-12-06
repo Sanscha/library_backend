@@ -135,4 +135,45 @@ class LibraryDiscoveryTest extends TestCase
         $this->assertNotEmpty($response->json('rules'));
         $this->assertNotEmpty($response->json('photos.gallery'));
     }
+
+    public function test_user_can_search_listings_by_city_and_pincode(): void
+    {
+        $vendor = User::factory()->create(['role' => 'manager', 'status' => 'active']);
+
+        $puneLib = $this->createLibrary($vendor, [
+            'name' => 'Alpha Study Hub',
+            'city' => 'Pune',
+            'pincode' => '411038',
+            'category' => 'library',
+        ]);
+
+        $nashikHostel = $this->createLibrary($vendor, [
+            'name' => 'Beta Student Stay',
+            'city' => 'Nashik',
+            'pincode' => '422005',
+            'category' => 'hostel',
+        ]);
+
+        // Search by pincode via /api/user/libraries
+        $resPincode = $this->getJson('/api/user/libraries?search=411038');
+        $resPincode->assertStatus(200);
+        $idsPincode = collect($resPincode->json('data'))->pluck('id')->all();
+        $this->assertContains($puneLib->id, $idsPincode);
+        $this->assertNotContains($nashikHostel->id, $idsPincode);
+        $this->assertSame('411038', $resPincode->json('data.0.pincode'));
+
+        // Search by city via /api/user/libraries
+        $resCity = $this->getJson('/api/user/libraries?search=Nashik');
+        $resCity->assertStatus(200);
+        $idsCity = collect($resCity->json('data'))->pluck('id')->all();
+        $this->assertContains($nashikHostel->id, $idsCity);
+        $this->assertNotContains($puneLib->id, $idsCity);
+
+        // Search banners by pincode via /api/user/banners
+        $resBannerPin = $this->getJson('/api/user/banners?search=422005');
+        $resBannerPin->assertStatus(200);
+        $bannerIds = collect($resBannerPin->json('data'))->pluck('id')->all();
+        $this->assertContains($nashikHostel->id, $bannerIds);
+        $this->assertSame('422005', $resBannerPin->json('data.0.pincode'));
+    }
 }

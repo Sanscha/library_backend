@@ -85,6 +85,7 @@ class MembershipController extends Controller
             'seat_id' => 'nullable|exists:seats,id',
             'start_date' => 'nullable|date_format:Y-m-d',
             'payment_method' => 'nullable|in:upi,qr,online_cashfree,online_razorpay,cash,card',
+            'cashfree_order_id' => 'nullable|string',
             'auto_renew' => 'nullable|boolean',
         ]);
 
@@ -122,23 +123,34 @@ class MembershipController extends Controller
             'auto_renew' => $request->boolean('auto_renew', false),
         ]);
 
-        // Generate payment transaction record
+        // Reuse verified Cashfree payment record if already completed via /payments/cashfree/verify
         $paymentMethod = $fields['payment_method'] ?? 'upi';
-        $payment = Payment::create([
-            'user_id' => $user->id,
-            'library_id' => $targetLibraryId,
-            'plan_id' => $plan->id,
-            'amount' => $plan->price,
-            'currency' => 'INR',
-            'type' => 'membership_plan',
-            'payment_method' => $paymentMethod,
-            'transaction_id' => Payment::generateTransactionId('SUB'),
-            'status' => 'completed',
-            'notes' => "Subscribed to {$plan->name} ({$plan->duration_days} days)",
-        ]);
+        $existingPayment = ! empty($fields['cashfree_order_id'])
+            ? Payment::where('cashfree_order_id', $fields['cashfree_order_id'])
+                ->where('user_id', $user->id)
+                ->first()
+            : null;
 
-        // Automatically transfer pass payment to the respective library owner based on UPI / Bank details
-        $payout = app(CashfreeService::class)->transferPassPaymentToLibrary($payment);
+        if ($existingPayment) {
+            $payment = $existingPayment;
+            $payout = null;
+        } else {
+            $payment = Payment::create([
+                'user_id' => $user->id,
+                'library_id' => $targetLibraryId,
+                'plan_id' => $plan->id,
+                'amount' => $plan->price,
+                'currency' => 'INR',
+                'type' => 'membership_plan',
+                'payment_method' => $paymentMethod,
+                'transaction_id' => Payment::generateTransactionId('SUB'),
+                'status' => 'completed',
+                'notes' => "Subscribed to {$plan->name} ({$plan->duration_days} days)",
+            ]);
+
+            // Automatically transfer pass payment to the respective library owner based on UPI / Bank details
+            $payout = app(CashfreeService::class)->transferPassPaymentToLibrary($payment);
+        }
 
         return response()->json([
             'success' => true,
