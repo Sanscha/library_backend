@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api\User;
 
 use App\Http\Controllers\Controller;
+use App\Models\Booking;
 use App\Models\Facility;
 use App\Models\Library;
 use App\Models\Plan;
+use App\Models\Subscription;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -353,16 +356,25 @@ class LibraryDiscoveryController extends Controller
     /**
      * View inner details when clicking a category banner in the app.
      */
-    public function showBanner(int|string $id): JsonResponse
+    public function showBanner(Request $request, int|string $id): JsonResponse
     {
-        return $this->show($id);
+        return $this->show($request, $id);
     }
 
     /**
-     * View specific library or banner listing profile with inner details.
+     * View specific library or banner listing profile with inner details & date-aware seat availability.
      */
-    public function show(int|string $id): JsonResponse
+    public function show(Request $request, int|string $id): JsonResponse
     {
+        $rawDate = $request->input('date');
+        $todayStr = Carbon::today()->toDateString();
+        try {
+            $targetDate = $rawDate ? Carbon::createFromFormat('Y-m-d', (string) $rawDate)->toDateString() : $todayStr;
+        } catch (\Throwable) {
+            $targetDate = $todayStr;
+        }
+        $targetShift = $request->input('shift');
+
         $library = Library::where('status', 'active')
             ->with([
                 'categoryModel',
@@ -389,16 +401,48 @@ class LibraryDiscoveryController extends Controller
         $plans = collect();
 
         if ($isLibrary) {
-            $availableSeats = $library->seats()
-                ->where('status', 'available')
+            $rawSeats = $library->seats()
                 ->select('id', 'library_id', 'seat_number', 'status')
                 ->orderBy('seat_number')
                 ->get();
 
-            $allSeats = $library->seats()
-                ->select('id', 'library_id', 'seat_number', 'status')
-                ->orderBy('seat_number')
-                ->get();
+            $seatIds = $rawSeats->pluck('id')->all();
+
+            $bookingQuery = Booking::whereIn('seat_id', $seatIds)
+                ->where('booking_date', $targetDate)
+                ->where('status', 'active');
+
+            if ($targetShift === 'morning' || $targetShift === 'evening') {
+                $bookingQuery->where(function ($q) use ($targetShift) {
+                    $q->where('shift', $targetShift)->orWhere('shift', 'full_day');
+                });
+            }
+
+            $bookedSeatIds = $bookingQuery->pluck('seat_id')->flip();
+
+            $subscribedSeatIds = Subscription::whereIn('seat_id', $seatIds)
+                ->where('status', 'active')
+                ->whereDate('start_date', '<=', $targetDate)
+                ->whereDate('end_date', '>=', $targetDate)
+                ->pluck('seat_id')
+                ->flip();
+
+            $allSeats = $rawSeats->map(function ($seat) use ($bookedSeatIds, $subscribedSeatIds, $targetDate, $todayStr) {
+                $clone = clone $seat;
+                if ($seat->status === 'maintenance') {
+                    $clone->status = 'maintenance';
+                } elseif (isset($bookedSeatIds[$seat->id]) || isset($subscribedSeatIds[$seat->id])) {
+                    $clone->status = 'occupied';
+                } elseif ($targetDate === $todayStr && $seat->status === 'occupied') {
+                    $clone->status = 'occupied';
+                } else {
+                    $clone->status = 'available';
+                }
+
+                return $clone;
+            });
+
+            $availableSeats = $allSeats->where('status', 'available')->values();
 
             $plans = $library->plans()->where('is_active', true)->get();
             if ($plans->isEmpty()) {
@@ -487,9 +531,10 @@ class LibraryDiscoveryController extends Controller
             'hostel_rooms' => $library->hostelRooms,
             'mess_menus' => $library->messMenus,
             'summary' => [
+                'selected_date' => $targetDate,
                 'total_seats' => $library->total_seats_count,
-                'available_seats_count' => $library->available_seats_count,
-                'occupied_seats_count' => $library->occupied_seats_count,
+                'available_seats_count' => $isLibrary ? $availableSeats->count() : $library->available_seats_count,
+                'occupied_seats_count' => $isLibrary ? $allSeats->where('status', 'occupied')->count() : $library->occupied_seats_count,
                 'starting_price' => $formatted['starting_price'],
                 'rating' => $formatted['rating'],
                 'reviews_count' => $formatted['reviews_count'],

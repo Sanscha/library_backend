@@ -176,4 +176,44 @@ class LibraryDiscoveryTest extends TestCase
         $this->assertContains($nashikHostel->id, $bannerIds);
         $this->assertSame('422005', $resBannerPin->json('data.0.pincode'));
     }
+
+    public function test_seat_availability_is_date_aware_for_booked_dates(): void
+    {
+        $vendor = User::factory()->create(['role' => 'manager', 'status' => 'active']);
+        $student = User::factory()->create(['role' => 'user', 'status' => 'active']);
+        $lib = $this->createLibrary($vendor, ['category' => 'library']);
+
+        $seat = Seat::create([
+            'library_id' => $lib->id,
+            'seat_number' => 'D-01',
+            'status' => 'available',
+        ]);
+
+        $today = date('Y-m-d');
+        $tomorrow = date('Y-m-d', strtotime('+1 day'));
+
+        // Book the seat ONLY for tomorrow morning
+        $this->actingAs($student, 'sanctum')->postJson('/api/bookings', [
+            'seat_id' => $seat->id,
+            'shift' => 'morning',
+            'booking_date' => $tomorrow,
+        ])->assertStatus(201);
+
+        // On today, D-01 should still be available
+        $todayRes = $this->getJson("/api/user/libraries/{$lib->id}?date={$today}&shift=morning");
+        $todayRes->assertStatus(200)
+            ->assertJsonPath('summary.selected_date', $today)
+            ->assertJsonPath('all_seats.0.status', 'available');
+
+        // On tomorrow morning, D-01 should be occupied
+        $tomorrowMorning = $this->getJson("/api/user/libraries/{$lib->id}?date={$tomorrow}&shift=morning");
+        $tomorrowMorning->assertStatus(200)
+            ->assertJsonPath('summary.selected_date', $tomorrow)
+            ->assertJsonPath('all_seats.0.status', 'occupied');
+
+        // On tomorrow evening, D-01 should still be available
+        $tomorrowEvening = $this->getJson("/api/user/libraries/{$lib->id}?date={$tomorrow}&shift=evening");
+        $tomorrowEvening->assertStatus(200)
+            ->assertJsonPath('all_seats.0.status', 'available');
+    }
 }

@@ -71,9 +71,11 @@ class BookingController extends Controller
             'status' => 'active',
         ]);
 
-        // Mark seat status as reserved
-        $seat->status = 'reserved';
-        $seat->save();
+        // Mark seat status as reserved when booking is for today
+        if ($fields['booking_date'] === date('Y-m-d')) {
+            $seat->status = 'reserved';
+            $seat->save();
+        }
 
         return response()->json([
             'success' => true,

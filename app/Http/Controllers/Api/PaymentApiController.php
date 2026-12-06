@@ -265,7 +265,7 @@ class PaymentApiController extends Controller
         $booking = Booking::with('seat')->find($payment->booking_id);
         $seat = $booking?->seat;
 
-        if ($seat && $seat->status !== 'maintenance') {
+        if ($seat && $seat->status !== 'maintenance' && $booking->booking_date === date('Y-m-d')) {
             $seat->status = 'occupied';
             $seat->save();
         }
